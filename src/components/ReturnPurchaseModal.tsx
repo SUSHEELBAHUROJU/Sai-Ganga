@@ -88,11 +88,7 @@ export function ReturnPurchaseModal({ purchase, onClose }: ReturnPurchaseModalPr
       { purchase_id: purchase.id, return_date: returnDate, quantity_kg: kgValue, reason: reason.trim() },
       {
         onSuccess: () => {
-<<<<<<< HEAD
-          const value = formatRupees(kgValue * rate)
-=======
-          const value = formatQty(returnValue(purchase, kgValue))
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
+          const value = formatRupees(returnValue(purchase, kgValue))
           // Only a purchase linked to a supplier is on anyone's ledger.
           showToast(
             purchase.supplier_id && purchase.cost != null
@@ -150,11 +146,7 @@ export function ReturnPurchaseModal({ purchase, onClose }: ReturnPurchaseModalPr
               />
               {kgValue > 0 && (
                 <p className="text-sm text-slate-600 dark:text-slate-300">
-<<<<<<< HEAD
-                  Value: <span className="font-bold">{formatRupees(Math.round(kgValue * rate * 100) / 100)}</span> — taken
-=======
-                  Value: <span className="font-bold">₹{formatQty(returnValue(purchase, kgValue))}</span> — taken
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
+                  Value: <span className="font-bold">{formatRupees(returnValue(purchase, kgValue))}</span> — taken
                   out of stock{purchase.supplier_id && purchase.cost != null ? " and off the supplier's dues" : ''}.
                 </p>
               )}

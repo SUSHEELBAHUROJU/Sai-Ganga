@@ -39,7 +39,7 @@ export function PurchaseCostSummary({
             GST / other charges
           </span>
           <span className="font-semibold text-orange-700 tabular-nums dark:text-orange-400">
-            ₹{formatQty(extraCharges)}
+            {formatRupees(extraCharges)}
           </span>
         </div>
       )}
@@ -60,11 +60,7 @@ export function PurchaseCostSummary({
           Total Purchase Cost
         </span>
         <span className="text-lg font-bold text-orange-700 tabular-nums dark:text-orange-400">
-<<<<<<< HEAD
-          {formatRupees(materialCost + transport)}
-=======
-          ₹{formatQty(materialCost + extraCharges + transport)}
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
+          {formatRupees(materialCost + extraCharges + transport)}
         </span>
       </div>
     </div>

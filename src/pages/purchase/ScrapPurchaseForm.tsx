@@ -78,11 +78,7 @@ export function ScrapPurchaseForm({ entryDate }: { entryDate: string }) {
           const dealer = (dealers ?? []).find((d) => d.id === dealerId)
           showToast(
             dealer
-<<<<<<< HEAD
-              ? `Purchase Added — ${formatRupees(materialCost)} added to ${dealer.name}'s ledger`
-=======
-              ? `Purchase Added — ₹${formatQty(supplierAmount)} added to ${dealer.name}'s ledger`
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
+              ? `Purchase Added — ${formatRupees(supplierAmount)} added to ${dealer.name}'s ledger`
               : 'Purchase Added!',
           )
           setQuantityKg('')

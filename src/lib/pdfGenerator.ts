@@ -1014,22 +1014,13 @@ export function generateExpenseReportDoc(
     y,
     [
       { header: 'DATE', x: 2 },
-<<<<<<< HEAD
-      { header: 'SUPPLIER', x: 21, width: 44 },
-      { header: 'ITEM', x: 67, width: 34 },
-      { header: 'QTY (KG)', x: 120, align: 'right' },
-      { header: 'RATE/KG', x: 140, align: 'right' },
-      { header: 'TRANSPORT', x: 161, align: 'right' },
-      { header: 'TOTAL (Rs.)', x: 184, align: 'right', bold: true },
-=======
-      { header: 'SUPPLIER', x: 17, width: 38 },
-      { header: 'ITEM', x: 57, width: 26 },
-      { header: 'QTY (KG)', x: 103, align: 'right' },
-      { header: 'RATE/KG', x: 122, align: 'right' },
-      { header: 'GST/OTHER', x: 143, align: 'right' },
-      { header: 'TRANSPORT', x: 164, align: 'right' },
-      { header: 'TOTAL (Rs.)', x: 186, align: 'right' },
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
+      { header: 'SUPPLIER', x: 21, width: 40 },
+      { header: 'ITEM', x: 63, width: 28 },
+      { header: 'QTY (KG)', x: 108, align: 'right' },
+      { header: 'RATE/KG', x: 126, align: 'right' },
+      { header: 'GST/OTHER', x: 146, align: 'right' },
+      { header: 'TRANSPORT', x: 165, align: 'right' },
+      { header: 'TOTAL (Rs.)', x: 186, align: 'right', bold: true },
     ],
     report.purchases.map((p) => [
       reportDate(p.entry_date),
