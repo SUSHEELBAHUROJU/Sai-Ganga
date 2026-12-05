@@ -14,9 +14,11 @@ import { BillPdfModal } from '../components/BillPdfModal'
 import { useEntryDate } from '../hooks/useEntryDate'
 import { useToast } from '../lib/toast'
 import { formatDateLabel, isFutureISODate } from '../lib/date'
-import { formatPipeProductLabel, formatQty } from '../lib/format'
+import { formatPipeProductLabel, formatQty, formatRupees } from '../lib/format'
 import { ACTION_STYLES } from '../lib/actionColors'
 import { ChevronLeft, ChevronRight, Receipt } from 'lucide-react'
+import { LastEntryCard } from '../components/LastEntryCard'
+import { useLastSaleBill } from '../hooks/useDashboard'
 
 type Step = 1 | 2 | 3
 
@@ -71,6 +73,7 @@ export function AddSalePage() {
   const { data: finishedGoods } = useFinishedGoodsStock()
   const { data: customers } = useCustomers()
   const { data: nextBillNumber } = useNextBillNumber()
+  const { data: lastBill, isLoading: loadingLastBill } = useLastSaleBill()
   const createSale = useCreateSaleWithBill()
   const { showToast } = useToast()
 
@@ -219,6 +222,16 @@ export function AddSalePage() {
 
       {step === 1 && (
         <>
+          <LastEntryCard
+            title="Last bill"
+            date={lastBill?.date ?? null}
+            headline={lastBill ? `Bill ${lastBill.billNumber} · ${lastBill.customerName}` : undefined}
+            detail={lastBill ? `${formatQty(Math.round(lastBill.kg))} kg · ${formatRupees(lastBill.amount)}` : undefined}
+            accentClass="border-l-green-500"
+            loading={loadingLastBill}
+            emptyText="No bills yet."
+          />
+
           <div>
             <h3 className="mb-2 text-sm font-semibold text-slate-500 dark:text-slate-400">Who Bought It?</h3>
             <CustomerPicker value={customerId || null} onChange={setCustomerId} />

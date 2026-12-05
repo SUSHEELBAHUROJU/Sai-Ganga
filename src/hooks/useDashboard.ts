@@ -63,3 +63,125 @@ export function usePeriodWork(fromDate: string, toDate: string) {
     },
   })
 }
+
+/*
+ * "Where did I leave off?" — shown at the top of the entry screens, because
+ * entries are made in catch-up sessions days later and the first question is
+ * which day was entered last. Keyed under 'dashboard' so every save (which
+ * already invalidates 'dashboard') refreshes them.
+ */
+
+export type LastProduction = { date: string; pcs: number; kg: number; sizes: number }
+
+/** The latest production date, with everything made that day. */
+export function useLastProduction() {
+  return useQuery({
+    queryKey: ['dashboard', 'last_production'],
+    queryFn: async (): Promise<LastProduction | null> => {
+      const latest = await supabase
+        .from('production_entries')
+        .select('entry_date')
+        .order('entry_date', { ascending: false })
+        .limit(1)
+      if (latest.error) throw latest.error
+      const date = latest.data?.[0]?.entry_date
+      if (!date) return null
+
+      const { data, error } = await supabase
+        .from('production_entries')
+        .select('pipe_product_id, quantity, pipe_products(weight_kg)')
+        .eq('entry_date', date)
+      if (error) throw error
+      let pcs = 0
+      let kg = 0
+      const sizes = new Set<string>()
+      for (const row of data ?? []) {
+        const weight = Number((row.pipe_products as { weight_kg?: number } | null)?.weight_kg) || 0
+        pcs += row.quantity
+        kg += row.quantity * weight
+        sizes.add(row.pipe_product_id)
+      }
+      return { date, pcs, kg, sizes: sizes.size }
+    },
+  })
+}
+
+export type LastGranules = { date: string; kg: number; sources: string[] }
+
+/** The latest recycled-granules date, with the kg made that day and from what scrap. */
+export function useLastGranules() {
+  return useQuery({
+    queryKey: ['dashboard', 'last_granules'],
+    queryFn: async (): Promise<LastGranules | null> => {
+      const latest = await supabase
+        .from('recycling_entries')
+        .select('entry_date')
+        .eq('output_mode', 'granules')
+        .order('entry_date', { ascending: false })
+        .limit(1)
+      if (latest.error) throw latest.error
+      const date = latest.data?.[0]?.entry_date
+      if (!date) return null
+
+      const { data, error } = await supabase
+        .from('recycling_entries')
+        .select('total_output_kg, scrap_types(name)')
+        .eq('output_mode', 'granules')
+        .eq('entry_date', date)
+      if (error) throw error
+      let kg = 0
+      const sources = new Set<string>()
+      for (const row of data ?? []) {
+        kg += Number(row.total_output_kg) || 0
+        const name = (row.scrap_types as { name?: string } | null)?.name
+        if (name) sources.add(name)
+      }
+      return { date, kg, sources: [...sources] }
+    },
+  })
+}
+
+export type LastSaleBill = {
+  billNumber: string
+  date: string
+  customerName: string
+  kg: number
+  amount: number
+}
+
+/** The latest active bill (by bill date, then by when it was made) and the kg on it. */
+export function useLastSaleBill() {
+  return useQuery({
+    queryKey: ['dashboard', 'last_sale_bill'],
+    queryFn: async (): Promise<LastSaleBill | null> => {
+      const latest = await supabase
+        .from('bills')
+        .select('id, bill_number, bill_date, customer_name, grand_total')
+        .eq('status', 'active')
+        .order('bill_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(1)
+      if (latest.error) throw latest.error
+      const bill = latest.data?.[0]
+      if (!bill) return null
+
+      const { data, error } = await supabase
+        .from('sales_entries')
+        .select('quantity, pipe_products(weight_kg)')
+        .eq('bill_id', bill.id)
+      if (error) throw error
+      const kg = (data ?? []).reduce(
+        (sum, row) =>
+          sum + row.quantity * (Number((row.pipe_products as { weight_kg?: number } | null)?.weight_kg) || 0),
+        0,
+      )
+      return {
+        billNumber: bill.bill_number,
+        date: bill.bill_date,
+        customerName: bill.customer_name,
+        kg,
+        amount: Number(bill.grand_total) || 0,
+      }
+    },
+  })
+}

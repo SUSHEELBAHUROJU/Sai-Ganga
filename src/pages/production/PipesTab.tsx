@@ -8,7 +8,9 @@ import { StickyActionBar } from '../../components/StickyActionBar'
 import { SaveButton } from '../../components/SaveButton'
 import { useToast } from '../../lib/toast'
 import { formatDateLabel } from '../../lib/date'
-import { piecesToKg, formatPipeProductLabel } from '../../lib/format'
+import { piecesToKg, formatPipeProductLabel, formatQty } from '../../lib/format'
+import { LastEntryCard } from '../../components/LastEntryCard'
+import { useLastProduction } from '../../hooks/useDashboard'
 
 type Line = PendingLine & { localId: string }
 type ProductSummaryRow = { label: string; pcs: number; kg: number }
@@ -21,6 +23,7 @@ export function PipesTab({ entryDate }: { entryDate: string }) {
   const [lines, setLines] = useState<Line[]>([])
 
   const { data: todayEntries } = useProductionEntriesByDate(entryDate)
+  const { data: lastProduction, isLoading: loadingLast } = useLastProduction()
 
   const todaySummary = useMemo(() => {
     const map = new Map<string, ProductSummaryRow>()
@@ -76,6 +79,24 @@ export function PipesTab({ entryDate }: { entryDate: string }) {
 
   return (
     <div className="space-y-6 pb-2">
+      <LastEntryCard
+        title="Last pipe production"
+        date={lastProduction?.date ?? null}
+        headline={
+          lastProduction
+            ? `${formatQty(Math.round(lastProduction.kg))} kg · ${formatQty(lastProduction.pcs)} pcs`
+            : undefined
+        }
+        detail={
+          lastProduction
+            ? `${lastProduction.sizes} pipe size${lastProduction.sizes === 1 ? '' : 's'} that day`
+            : undefined
+        }
+        accentClass="border-l-blue-500"
+        loading={loadingLast}
+        emptyText="No pipe production entered yet."
+      />
+
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         {isLoading ? (
           <p className="text-sm text-slate-500">Loading pipe sizes…</p>

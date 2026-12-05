@@ -16,6 +16,8 @@ import { useAddGranulesRecyclingEntry } from '../../hooks/useRecyclingEntries'
 import { ACTION_STYLES } from '../../lib/actionColors'
 import { useToast } from '../../lib/toast'
 import { firstError, validateQuantity } from '../../lib/validate'
+import { LastEntryCard } from '../../components/LastEntryCard'
+import { useLastGranules } from '../../hooks/useDashboard'
 
 const recyclingStyle = ACTION_STYLES.recycling
 const recyclingAccentClass = `${recyclingStyle.text} ${recyclingStyle.textDark} bg-current/10 hover:bg-current/20`
@@ -24,6 +26,7 @@ export function RecycledGranulesTab({ entryDate }: { entryDate: string }) {
   const { data: scrapTypes } = useScrapTypes()
   const { data: scrapStock } = useScrapStock()
   const addGranulesEntry = useAddGranulesRecyclingEntry()
+  const { data: lastGranules, isLoading: loadingLast } = useLastGranules()
   const { showToast } = useToast()
 
   const [sourceScrapTypeId, setSourceScrapTypeId] = useState('')
@@ -88,6 +91,16 @@ export function RecycledGranulesTab({ entryDate }: { entryDate: string }) {
 
   return (
     <div className="space-y-6 pb-2">
+      <LastEntryCard
+        title="Last granules entry"
+        date={lastGranules?.date ?? null}
+        headline={lastGranules ? `${formatQty(lastGranules.kg)} kg granules` : undefined}
+        detail={lastGranules?.sources.length ? `From ${lastGranules.sources.join(', ')}` : undefined}
+        accentClass="border-l-teal-500"
+        loading={loadingLast}
+        emptyText="No recycled granules entered yet."
+      />
+
       <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div>
           <span className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
