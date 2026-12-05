@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -17,6 +17,12 @@ import { BACKUP_DUE_AFTER_DAYS } from '../lib/backupSchedule'
 import { useFinishedGoodsStock, useRawMaterialStock, useScrapStock } from '../hooks/useStock'
 import { DashboardCurrentStock } from './dashboard/DashboardCurrentStock'
 import { PaymentReceivedModal } from './dashboard/PaymentReceivedModal'
+
+// The passbook carries the PDF statement code, which Home doesn't ship up
+// front — it loads the first time a customer is opened.
+const CustomerPassbookModal = lazy(() =>
+  import('../components/CustomerPassbookModal').then((m) => ({ default: m.CustomerPassbookModal })),
+)
 import { ACTION_STYLES } from '../lib/actionColors'
 import { todayISODate, isoDateDaysAgo, formatFullDate, formatShortDate, daysBetween } from '../lib/date'
 import { formatQty, formatRupees } from '../lib/format'
@@ -136,6 +142,7 @@ export function DashboardPage() {
 
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [paymentFor, setPaymentFor] = useState<CustomerLedgerBalance | null>(null)
+  const [passbookId, setPassbookId] = useState<string | null>(null)
 
   function openPayment(customer: CustomerLedgerBalance | null) {
     setPaymentFor(customer)
@@ -143,6 +150,8 @@ export function DashboardPage() {
   }
 
   const debtors = (customerBalances ?? []).filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance)
+  // Looked up live so the passbook's balance follows a payment recorded inside it.
+  const passbookCustomer = (customerBalances ?? []).find((c) => c.customer_id === passbookId) ?? null
   const receivable = debtors.reduce((sum, c) => sum + c.balance, 0)
   const creditors = (supplierBalances ?? []).filter((s) => s.balance > 0)
   const payable = creditors.reduce((sum, s) => sum + s.balance, 0)
@@ -249,11 +258,12 @@ export function DashboardPage() {
         {debtors.length > 0 && (
           <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
             {debtors.slice(0, TOP_DEBTORS).map((c) => (
-              <li key={c.customer_id}>
+              <li key={c.customer_id} className="flex items-center gap-2">
+                {/* Name → the customer's passbook (bills, payments, running balance), same as Ledger. */}
                 <button
                   type="button"
-                  onClick={() => openPayment(c)}
-                  className="flex min-h-[48px] w-full items-center gap-3 text-left"
+                  onClick={() => setPassbookId(c.customer_id)}
+                  className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 text-left"
                 >
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800 dark:text-slate-200">
                     {c.name}
@@ -261,9 +271,15 @@ export function DashboardPage() {
                   <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
                     {formatRupees(c.balance)}
                   </span>
-                  <span className="shrink-0 rounded-lg bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                    Received
-                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                </button>
+                {/* Shortcut straight to the payment form. */}
+                <button
+                  type="button"
+                  onClick={() => openPayment(c)}
+                  className="min-h-[36px] shrink-0 rounded-lg bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300"
+                >
+                  Received
                 </button>
               </li>
             ))}
@@ -353,6 +369,16 @@ export function DashboardPage() {
           </p>
           <ChevronRight className="h-5 w-5 shrink-0 text-sky-400" />
         </Link>
+      )}
+
+      {passbookId && (
+        <Suspense fallback={null}>
+          <CustomerPassbookModal
+            open={passbookCustomer !== null}
+            customer={passbookCustomer}
+            onClose={() => setPassbookId(null)}
+          />
+        </Suspense>
       )}
 
       <PaymentReceivedModal
