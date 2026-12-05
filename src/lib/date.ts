@@ -95,17 +95,6 @@ export function clampRangeStart(fromDate: string, toDate: string): string {
   return isoDateFromDate(d)
 }
 
-/** The `count` days ending yesterday, most recent first. */
-export function recentDatesBefore(today: string, count: number): string[] {
-  const dates: string[] = []
-  for (let i = 1; i <= count; i++) {
-    const d = new Date(`${today}T00:00:00`)
-    d.setDate(d.getDate() - i)
-    dates.push(isoDateFromDate(d))
-  }
-  return dates
-}
-
 export function formatDateLabel(dateStr: string): string {
   if (dateStr === todayISODate()) return 'Today'
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { CustomerLedgerView } from './ledger/CustomerLedgerView'
 import { SupplierLedgerView } from './ledger/SupplierLedgerView'
 
@@ -10,7 +10,11 @@ const SIDES: { value: Side; label: string }[] = [
 ]
 
 export function LedgerPage() {
-  const [side, setSide] = useState<Side>('customers')
+  // In the URL so Home can link straight to the supplier side (?side=suppliers).
+  const [searchParams, setSearchParams] = useSearchParams()
+  const side: Side = searchParams.get('side') === 'suppliers' ? 'suppliers' : 'customers'
+  const setSide = (next: Side) =>
+    setSearchParams(next === 'customers' ? {} : { side: next }, { replace: true })
 
   return (
     <div className="space-y-5 pb-4">

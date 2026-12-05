@@ -1,64 +1,65 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { recentDatesBefore } from '../lib/date'
-
-export type TodaySummary = {
-  producedPcs: number
-  producedKg: number
-  soldPcs: number
-  soldKg: number
-  purchaseCount: number
-  /** Granules produced in kg — bags aren't recorded for direct-total entries. */
-  recyclingOutputKg: number
-}
 
 /**
- * One RPC call instead of five separate queries (production, sales,
- * two purchase counts, recycling) — the SUMs happen in Postgres via
- * rpc_today_summary, so this is both fewer round trips and less data
- * transferred than fetching every row for the day and reducing in JS.
+ * How far each kind of entry has been filled in — the latest date that has a
+ * sale, a production entry and a payment received.
+ *
+ * The owner doesn't enter work as it happens: entries arrive in catch-up
+ * sessions (mostly Sunday/Monday), on average ~4 days after the day they
+ * belong to. "Today: 0 kg" says nothing in that pattern; "production is
+ * entered up to 28 Nov" says exactly what's left to do.
  */
-export function useTodaySummary(date: string) {
-  return useQuery({
-    queryKey: ['dashboard', 'today_summary', date],
-    queryFn: async (): Promise<TodaySummary> => {
-      const { data, error } = await supabase.rpc('rpc_today_summary', { p_date: date })
-      if (error) throw error
-      const row = data?.[0]
+export type LastEntryDates = {
+  sale: string | null
+  production: string | null
+  payment: string | null
+}
 
+export function useLastEntryDates() {
+  return useQuery({
+    queryKey: ['dashboard', 'last_entry_dates'],
+    queryFn: async (): Promise<LastEntryDates> => {
+      const [sale, production, payment] = await Promise.all([
+        supabase.from('sales_entries').select('entry_date').order('entry_date', { ascending: false }).limit(1),
+        supabase
+          .from('production_entries')
+          .select('entry_date')
+          .order('entry_date', { ascending: false })
+          .limit(1),
+        supabase
+          .from('ledger_transactions')
+          .select('date')
+          .eq('type', 'received')
+          .order('date', { ascending: false })
+          .limit(1),
+      ])
+      for (const r of [sale, production, payment]) if (r.error) throw r.error
       return {
-        producedPcs: row?.produced_pcs ?? 0,
-        producedKg: row?.produced_kg ?? 0,
-        soldPcs: row?.sold_pcs ?? 0,
-        soldKg: row?.sold_kg ?? 0,
-        purchaseCount: row?.purchase_count ?? 0,
-        recyclingOutputKg: row?.recycling_output_kg ?? 0,
+        sale: sale.data?.[0]?.entry_date ?? null,
+        production: production.data?.[0]?.entry_date ?? null,
+        payment: payment.data?.[0]?.date ?? null,
       }
     },
   })
 }
 
-/**
- * Recent days (ending yesterday) with no production entry — the day-to-day
- * activity most likely to have been forgotten. Purely a gentle prompt; the
- * dashboard lets the user dismiss any of these.
- */
-export function useMissedDays(today: string, lookbackDays = 3) {
+export type PeriodWork = { producedKg: number; soldKg: number }
+
+/** Pipe kg made and sold between two dates (by entry date; voided bills excluded). */
+export function usePeriodWork(fromDate: string, toDate: string) {
   return useQuery({
-    queryKey: ['dashboard', 'missed_days', today, lookbackDays],
-    queryFn: async (): Promise<string[]> => {
-      const candidates = recentDatesBefore(today, lookbackDays)
-      const earliest = candidates[candidates.length - 1]
-
-      const { data, error } = await supabase
-        .from('production_entries')
-        .select('entry_date')
-        .gte('entry_date', earliest)
-        .lt('entry_date', today)
+    queryKey: ['dashboard', 'period_work', fromDate, toDate],
+    queryFn: async (): Promise<PeriodWork> => {
+      const { data, error } = await supabase.rpc('rpc_daily_series', { p_from: fromDate, p_to: toDate })
       if (error) throw error
-
-      const daysWithProduction = new Set((data ?? []).map((r) => r.entry_date))
-      return candidates.filter((d) => !daysWithProduction.has(d))
+      let producedKg = 0
+      let soldKg = 0
+      for (const row of data ?? []) {
+        producedKg += Number(row.produced_kg) || 0
+        soldKg += Number(row.sold_kg) || 0
+      }
+      return { producedKg, soldKg }
     },
   })
 }
