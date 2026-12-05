@@ -12,20 +12,10 @@ import { formatRupees } from '../../lib/format'
  * in the app, and used to sit four taps deep (More → Ledger → customer →
  * Record Payment).
  */
-export function PaymentReceivedModal({
-  open,
-  onClose,
-  initialCustomer = null,
-}: {
-  open: boolean
-  onClose: () => void
-  /** Skip the picker and go straight to the form for this customer. */
-  initialCustomer?: CustomerLedgerBalance | null
-}) {
+export function PaymentReceivedModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data: balances } = useCustomerLedgerBalances()
   const [search, setSearch] = useState('')
-  const [picked, setPicked] = useState<CustomerLedgerBalance | null>(null)
-  const customer = picked ?? initialCustomer
+  const [customer, setPicked] = useState<CustomerLedgerBalance | null>(null)
 
   const list = useMemo(() => {
     const q = search.trim().toLowerCase()

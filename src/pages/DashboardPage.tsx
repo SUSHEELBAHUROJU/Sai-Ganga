@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useLastEntryDates, usePeriodWork } from '../hooks/useDashboard'
-import { useCustomerLedgerBalances, useCustomerLedgerPeriod, type CustomerLedgerBalance } from '../hooks/useLedger'
+import { useCustomerLedgerBalances, useCustomerLedgerPeriod } from '../hooks/useLedger'
 import { useSupplierLedgerBalances } from '../hooks/useSupplierLedger'
 import { useCompanySettings } from '../hooks/useCompanySettings'
 import { BACKUP_DUE_AFTER_DAYS } from '../lib/backupSchedule'
@@ -141,13 +141,7 @@ export function DashboardPage() {
   const { data: company } = useCompanySettings()
 
   const [paymentOpen, setPaymentOpen] = useState(false)
-  const [paymentFor, setPaymentFor] = useState<CustomerLedgerBalance | null>(null)
   const [passbookId, setPassbookId] = useState<string | null>(null)
-
-  function openPayment(customer: CustomerLedgerBalance | null) {
-    setPaymentFor(customer)
-    setPaymentOpen(true)
-  }
 
   const debtors = (customerBalances ?? []).filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance)
   // Looked up live so the passbook's balance follows a payment recorded inside it.
@@ -218,7 +212,7 @@ export function DashboardPage() {
             label="Payment Received"
             subtitle={debtors.length > 0 ? `${debtors.length} customers owe` : null}
             gradient="bg-gradient-to-br from-rose-500 to-red-700"
-            onClick={() => openPayment(null)}
+            onClick={() => setPaymentOpen(true)}
           />
           <ActionTile
             icon={production.icon}
@@ -258,12 +252,13 @@ export function DashboardPage() {
         {debtors.length > 0 && (
           <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
             {debtors.slice(0, TOP_DEBTORS).map((c) => (
-              <li key={c.customer_id} className="flex items-center gap-2">
-                {/* Name → the customer's passbook (bills, payments, running balance), same as Ledger. */}
+              <li key={c.customer_id}>
+                {/* The customer's passbook (bills, payments, running balance), same as Ledger;
+                    a payment is recorded from inside it. */}
                 <button
                   type="button"
                   onClick={() => setPassbookId(c.customer_id)}
-                  className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 text-left"
+                  className="flex min-h-[48px] w-full items-center gap-3 text-left"
                 >
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800 dark:text-slate-200">
                     {c.name}
@@ -272,14 +267,6 @@ export function DashboardPage() {
                     {formatRupees(c.balance)}
                   </span>
                   <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                </button>
-                {/* Shortcut straight to the payment form. */}
-                <button
-                  type="button"
-                  onClick={() => openPayment(c)}
-                  className="min-h-[36px] shrink-0 rounded-lg bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300"
-                >
-                  Received
                 </button>
               </li>
             ))}
@@ -382,9 +369,7 @@ export function DashboardPage() {
       )}
 
       <PaymentReceivedModal
-        key={paymentFor?.customer_id ?? 'pick'}
         open={paymentOpen}
-        initialCustomer={paymentFor}
         onClose={() => setPaymentOpen(false)}
       />
     </div>
