@@ -124,6 +124,10 @@ export function ExpenseReportTab() {
               value={`${formatRupees(report.totals.purchaseCost)}`}
             />
             <SummaryRow
+              label="GST / other charges"
+              value={`₹${formatQty(report.totals.extra)}`}
+            />
+            <SummaryRow
               label="Transport charges"
               value={`${formatRupees(report.totals.transport)}`}
             />

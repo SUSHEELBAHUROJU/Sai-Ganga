@@ -23,6 +23,7 @@ import {
   validateQuantity,
   validateCost,
   validateOptionalTransport,
+  validateOptionalCharge,
 } from '../../lib/validate'
 import { formatQty, purchaseCost, formatRupees } from '../../lib/format'
 
@@ -57,6 +58,7 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
   const [numBags, setNumBags] = useState('')
   const [directKg, setDirectKg] = useState('')
   const [pricePerKg, setPricePerKg] = useState('')
+  const [extra, setExtra] = useState('')
   const [transport, setTransport] = useState('')
   const [notes, setNotes] = useState('')
   // Items already added to this delivery; the fields above edit the next one.
@@ -67,7 +69,10 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
   // Rate × weight, recomputed on every keystroke — change the pack size, the
   // bag count or the rate and the cost below follows immediately.
   const materialCost = purchaseCost(Number(pricePerKg) || 0, totalQtyKg)
+  const extraCharges = Number(extra) || 0
   const transportCost = Number(transport) || 0
+  // What the supplier is owed: the goods plus GST / other charges on their bill.
+  const supplierAmount = materialCost + extraCharges
 
   // Has the item editor been started? An untouched editor is ignored on save
   // once at least one item is in the list.
@@ -81,11 +86,15 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
     setNumBags('')
     setDirectKg('')
     setPricePerKg('')
+<<<<<<< HEAD
   }
 
   function resetAmounts() {
     clearItemEditor()
     setItems([])
+=======
+    setExtra('')
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
     setTransport('')
     setNotes('')
   }
@@ -101,6 +110,7 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
           )
         : validateQuantity(directKg, 'total quantity'),
       validateCost(pricePerKg),
+<<<<<<< HEAD
     )
     if (problem || !materialTypeId) {
       showToast(problem ?? 'Select a material type', 'error')
@@ -135,6 +145,9 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
   function handleSave() {
     const supplierProblem = firstError(
       supplierId ? null : 'Select a supplier',
+=======
+      validateOptionalCharge(extra, 'GST / other charges'),
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
       validateOptionalTransport(transport),
     )
     if (supplierProblem) {
@@ -142,6 +155,7 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
       return
     }
 
+<<<<<<< HEAD
     // Everything in the list, plus the item being edited if it was started
     // (or if the list is empty — the plain one-material purchase).
     let toSave = items
@@ -154,6 +168,36 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
     const transportShares = splitTransportByWeight(
       transportCost,
       toSave.map((i) => i.totalQtyKg),
+=======
+    addPurchase.mutate(
+      {
+        entry_date: entryDate,
+        raw_material_type_id: materialTypeId,
+        supplier_id: supplierId,
+        entry_mode: entryMode,
+        pack_kg: entryMode === 'bag' ? packKg : null,
+        num_bags: entryMode === 'bag' ? Number(numBags) : null,
+        total_qty_kg: totalQtyKg,
+        price_per_kg: Number(pricePerKg),
+        cost: materialCost,
+        extra_charges: extraCharges,
+        transport_charges: transportCost,
+        notes: notes.trim() || null,
+      },
+      {
+        onSuccess: () => {
+          // Material cost + GST / other charges (not transport) goes onto the supplier's ledger.
+          const supplier = (suppliers ?? []).find((sp) => sp.id === supplierId)
+          showToast(
+            supplier
+              ? `Purchase Added — ₹${formatQty(supplierAmount)} added to ${supplier.name}'s ledger`
+              : 'Purchase Added!',
+          )
+          resetAmounts()
+        },
+        onError: () => showToast('Could not save purchase', 'error'),
+      },
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
     )
     const trimmedNotes = notes.trim() || null
     const rows: NewRawMaterialPurchase[] = toSave.map((item, idx) => ({
@@ -356,7 +400,31 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
         </div>
 
         <Field
+<<<<<<< HEAD
           label={items.length > 0 ? 'Transport Charges for the whole load (₹, optional)' : 'Transport Charges (₹, optional)'}
+=======
+          label="Price per kg (₹)"
+          type="number"
+          min="0"
+          inputMode="decimal"
+          value={pricePerKg}
+          onChange={(e) => setPricePerKg(e.target.value)}
+          placeholder="Rate agreed with the supplier"
+        />
+
+        <Field
+          label="GST / Other Charges (₹, optional)"
+          type="number"
+          min="0"
+          inputMode="decimal"
+          value={extra}
+          onChange={(e) => setExtra(e.target.value)}
+          placeholder="Total GST or other charges on the bill"
+        />
+
+        <Field
+          label="Transport Charges (₹, optional)"
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
           type="number"
           min="0"
           inputMode="decimal"
@@ -365,6 +433,7 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
           placeholder="0"
         />
 
+<<<<<<< HEAD
         {items.length === 0 ? (
           <PurchaseCostSummary
             pricePerKg={Number(pricePerKg) || 0}
@@ -400,6 +469,15 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
             </div>
           </div>
         )}
+=======
+        <PurchaseCostSummary
+          pricePerKg={Number(pricePerKg) || 0}
+          quantityKg={totalQtyKg}
+          materialCost={materialCost}
+          extraCharges={extraCharges}
+          transport={transportCost}
+        />
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
 
         <Field
           label="Notes (optional)"

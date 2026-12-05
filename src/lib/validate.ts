@@ -36,16 +36,20 @@ export function validateCost(raw: string, fieldLabel = 'the price per kg'): stri
   return null
 }
 
-/** Transport charges are optional and default to 0 — only reject a bad number. */
-export function validateOptionalTransport(raw: string): string | null {
+/** Optional money amounts (transport, GST / other charges) default to 0 — only reject a bad number. */
+export function validateOptionalCharge(raw: string, fieldLabel: string): string | null {
   const text = raw.trim()
   if (!text) return null
 
   const value = Number(text)
-  if (!Number.isFinite(value)) return 'Transport charges must be a number'
-  if (value < 0) return "Transport charges can't be negative"
-  if (value > 100_000_000) return 'Transport charges look too large — please check'
+  if (!Number.isFinite(value)) return `${fieldLabel} must be a number`
+  if (value < 0) return `${fieldLabel} can't be negative`
+  if (value > 100_000_000) return `${fieldLabel} look too large — please check`
   return null
+}
+
+export function validateOptionalTransport(raw: string): string | null {
+  return validateOptionalCharge(raw, 'Transport charges')
 }
 
 export function validateRequiredText(raw: string, fieldLabel: string): string | null {

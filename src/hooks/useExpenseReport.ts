@@ -24,6 +24,8 @@ export type PurchaseReportLine = {
   /** null on rows recorded before a purchase price was required — shown as
    *  "—" rather than 0.00, which would read as "this cost nothing". */
   purchasePrice: number | null
+  /** GST and other charges on the supplier's bill. */
+  extra: number
   transport: number
   total: number | null
 }
@@ -41,6 +43,7 @@ export type ExpenseReport = {
   otherExpenses: ExpenseReportLine[]
   totals: {
     purchaseCost: number
+    extra: number
     transport: number
     purchaseTotal: number
     salaries: number
@@ -68,7 +71,7 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
         supabase
           .from('raw_material_purchases')
           .select(
-            'entry_date, total_qty_kg, cost, price_per_kg, transport_charges, supplier_name, raw_material_types(name), raw_material_suppliers(name)',
+            'entry_date, total_qty_kg, cost, price_per_kg, extra_charges, transport_charges, supplier_name, raw_material_types(name), raw_material_suppliers(name)',
           )
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
@@ -76,7 +79,7 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
         supabase
           .from('scrap_purchases')
           .select(
-            'entry_date, quantity_kg, cost, price_per_kg, transport_charges, scrap_dealers(name), scrap_types(name)',
+            'entry_date, quantity_kg, cost, price_per_kg, extra_charges, transport_charges, scrap_dealers(name), scrap_types(name)',
           )
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
@@ -93,7 +96,7 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
         supabase
           .from('raw_material_purchase_returns')
           .select(
-            'return_date, quantity_kg, raw_material_purchases(total_qty_kg, cost, price_per_kg, supplier_name, raw_material_types(name), raw_material_suppliers(name))',
+            'return_date, quantity_kg, raw_material_purchases(total_qty_kg, cost, price_per_kg, extra_charges, supplier_name, raw_material_types(name), raw_material_suppliers(name))',
           )
           .gte('return_date', fromDate)
           .lte('return_date', toDate)
@@ -110,10 +113,12 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
         item: string,
         quantityKg: number,
         costRaw: unknown,
+        extraRaw: unknown,
         transportRaw: unknown,
         rateRaw: unknown,
       ): PurchaseReportLine => {
         const purchasePrice = costRaw == null ? null : Number(costRaw) || 0
+        const extra = Number(extraRaw) || 0
         const transport = Number(transportRaw) || 0
         // Older rows stored only a total; show the rate it implies rather than
         // a blank column.
@@ -130,8 +135,9 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
           quantityKg,
           ratePerKg,
           purchasePrice,
+          extra,
           transport,
-          total: purchasePrice === null ? null : purchasePrice + transport,
+          total: purchasePrice === null ? null : purchasePrice + extra + transport,
         }
       }
 
@@ -143,6 +149,7 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
             r.raw_material_types?.name ?? 'Raw material',
             Number(r.total_qty_kg) || 0,
             r.cost,
+            r.extra_charges,
             r.transport_charges,
             r.price_per_kg,
           ),
@@ -154,6 +161,7 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
             r.scrap_types?.name ?? 'Scrap',
             Number(r.quantity_kg) || 0,
             r.cost,
+            r.extra_charges,
             r.transport_charges,
             r.price_per_kg,
           ),
@@ -167,6 +175,10 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
               : p?.cost != null && Number(p.total_qty_kg) > 0
                 ? Number(p.cost) / Number(p.total_qty_kg)
                 : null
+          // The returned kg's share of the GST / other charges comes back too.
+          const totalQty = Number(p?.total_qty_kg) || 0
+          const extraBack =
+            totalQty > 0 ? Math.round((qty * (Number(p?.extra_charges) || 0) * 100) / totalQty) / 100 : 0
           // Negative quantity and price, so the purchase totals net it off.
           return toLine(
             r.return_date,
@@ -174,6 +186,7 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
             `Returned: ${p?.raw_material_types?.name ?? 'Raw material'}`,
             -qty,
             rate === null ? null : -Math.round(qty * rate * 100) / 100,
+            -extraBack,
             0,
             rate,
           )
@@ -214,6 +227,7 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
 
       const sum = (nums: number[]) => nums.reduce((a, b) => a + b, 0)
       const purchaseCost = sum(purchases.map((p) => p.purchasePrice ?? 0))
+      const extra = sum(purchases.map((p) => p.extra))
       const transport = sum(purchases.map((p) => p.transport))
       const salaryTotal = sum(salaries.map((s) => s.amount))
       const otherTotal = sum(otherExpenses.map((e) => e.amount))
@@ -224,11 +238,12 @@ export function useExpenseReport(fromDate: string, toDate: string, basis: Expens
         otherExpenses,
         totals: {
           purchaseCost,
+          extra,
           transport,
-          purchaseTotal: purchaseCost + transport,
+          purchaseTotal: purchaseCost + extra + transport,
           salaries: salaryTotal,
           otherExpenses: otherTotal,
-          grandTotal: purchaseCost + transport + salaryTotal + otherTotal,
+          grandTotal: purchaseCost + extra + transport + salaryTotal + otherTotal,
         },
       }
     },

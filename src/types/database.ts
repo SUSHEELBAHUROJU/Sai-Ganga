@@ -585,6 +585,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           entry_date: string
+          extra_charges: number
           entry_mode: string
           id: string
           notes: string | null
@@ -603,6 +604,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           entry_date?: string
+          extra_charges?: number
           entry_mode: string
           id?: string
           notes?: string | null
@@ -621,6 +623,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           entry_date?: string
+          extra_charges?: number
           entry_mode?: string
           id?: string
           notes?: string | null
@@ -943,6 +946,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           entry_date: string
+          extra_charges: number
           id: string
           notes: string | null
           price_per_kg: number | null
@@ -957,6 +961,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           entry_date?: string
+          extra_charges?: number
           id?: string
           notes?: string | null
           price_per_kg?: number | null
@@ -971,6 +976,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           entry_date?: string
+          extra_charges?: number
           id?: string
           notes?: string | null
           price_per_kg?: number | null

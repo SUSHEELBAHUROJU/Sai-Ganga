@@ -119,7 +119,7 @@ export function useSupplierLedgerPeriod(fromDate: string | null, toDate: string 
       const [rawPurchases, scrapPurchases, ledgerTxns, returns] = await Promise.all([
         supabase
           .from('raw_material_purchases')
-          .select('id, supplier_id, cost, entry_date')
+          .select('id, supplier_id, cost, extra_charges, entry_date')
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
           .not('supplier_id', 'is', null)
@@ -127,7 +127,7 @@ export function useSupplierLedgerPeriod(fromDate: string | null, toDate: string 
           .limit(10000),
         supabase
           .from('scrap_purchases')
-          .select('id, scrap_dealer_id, cost, entry_date')
+          .select('id, scrap_dealer_id, cost, extra_charges, entry_date')
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
           .not('scrap_dealer_id', 'is', null)
@@ -141,7 +141,7 @@ export function useSupplierLedgerPeriod(fromDate: string | null, toDate: string 
           .limit(10000),
         supabase
           .from('raw_material_purchase_returns')
-          .select('id, quantity_kg, return_date, raw_material_purchases(supplier_id, price_per_kg, cost, total_qty_kg)')
+          .select('id, quantity_kg, return_date, raw_material_purchases(supplier_id, price_per_kg, cost, extra_charges, total_qty_kg)')
           .gte('return_date', fromDate)
           .lte('return_date', toDate)
           .limit(10000),
@@ -169,7 +169,8 @@ export function useSupplierLedgerPeriod(fromDate: string | null, toDate: string 
         if (!row.supplier_id) continue
         const key = `supplier:${row.supplier_id}`
         const act = getActivity(key)
-        const cost = Number(row.cost) || 0
+        // GST / other charges are on the supplier's bill, so they're owed too.
+        const cost = (Number(row.cost) || 0) + (Number(row.extra_charges) || 0)
         act.purchased += cost
         act.count += 1
         totalPurchased += cost
@@ -179,7 +180,8 @@ export function useSupplierLedgerPeriod(fromDate: string | null, toDate: string 
         if (!row.scrap_dealer_id) continue
         const key = `scrap_dealer:${row.scrap_dealer_id}`
         const act = getActivity(key)
-        const cost = Number(row.cost) || 0
+        // GST / other charges are on the supplier's bill, so they're owed too.
+        const cost = (Number(row.cost) || 0) + (Number(row.extra_charges) || 0)
         act.purchased += cost
         act.count += 1
         totalPurchased += cost
@@ -190,6 +192,7 @@ export function useSupplierLedgerPeriod(fromDate: string | null, toDate: string 
           supplier_id?: string
           price_per_kg?: number | null
           cost?: number | null
+          extra_charges?: number | null
           total_qty_kg?: number | null
         } | null
         const supplierId = purchase?.supplier_id
@@ -202,6 +205,11 @@ export function useSupplierLedgerPeriod(fromDate: string | null, toDate: string 
           retAmt = qty * Number(purchase.price_per_kg)
         } else if (purchase.total_qty_kg && purchase.total_qty_kg > 0 && purchase.cost != null) {
           retAmt = Math.round(((qty * purchase.cost) / purchase.total_qty_kg) * 100) / 100
+        }
+        // The returned kg's share of the purchase's GST / other charges.
+        if (purchase.total_qty_kg && purchase.total_qty_kg > 0) {
+          retAmt +=
+            Math.round(((qty * (Number(purchase.extra_charges) || 0)) / purchase.total_qty_kg) * 100) / 100
         }
         act.purchased -= retAmt
         act.count += 1

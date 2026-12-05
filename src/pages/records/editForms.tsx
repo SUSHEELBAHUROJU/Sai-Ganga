@@ -353,6 +353,7 @@ export function EditRawPurchaseForm({ row, onChange }: EditFormProps<RawPurchase
   const [pricePerKg, setPricePerKg] = useState(
     initialPricePerKg(row.price_per_kg, row.cost, row.total_qty_kg),
   )
+  const [extra, setExtra] = useState(row.extra_charges ? String(row.extra_charges) : '')
   const [transport, setTransport] = useState(
     row.transport_charges ? String(row.transport_charges) : '',
   )
@@ -372,6 +373,7 @@ export function EditRawPurchaseForm({ row, onChange }: EditFormProps<RawPurchase
     numBags?: string
     directKg?: string
     pricePerKg?: string
+    extra?: string
     transport?: string
     notes?: string
   }) {
@@ -383,6 +385,7 @@ export function EditRawPurchaseForm({ row, onChange }: EditFormProps<RawPurchase
     const bags = next.numBags ?? numBags
     const direct = next.directKg ?? directKg
     const priceText = next.pricePerKg ?? pricePerKg
+    const extraText = next.extra ?? extra
     const transportText = next.transport ?? transport
     const note = next.notes ?? notes
 
@@ -404,6 +407,7 @@ export function EditRawPurchaseForm({ row, onChange }: EditFormProps<RawPurchase
             total_qty_kg: totalQty,
             price_per_kg: priceValue,
             cost: purchaseCost(priceValue, totalQty),
+            extra_charges: Number(extraText) || 0,
             transport_charges: Number(transportText) || 0,
             notes: note.trim() || null,
           }
@@ -532,6 +536,17 @@ export function EditRawPurchaseForm({ row, onChange }: EditFormProps<RawPurchase
         }}
       />
       <Field
+        label="GST / Other Charges (₹, optional)"
+        type="number"
+        min="0"
+        inputMode="decimal"
+        value={extra}
+        onChange={(e) => {
+          setExtra(e.target.value)
+          emit({ extra: e.target.value })
+        }}
+      />
+      <Field
         label="Transport Charges (₹, optional)"
         type="number"
         min="0"
@@ -546,6 +561,7 @@ export function EditRawPurchaseForm({ row, onChange }: EditFormProps<RawPurchase
         pricePerKg={Number(pricePerKg) || 0}
         quantityKg={total}
         materialCost={materialCost}
+        extraCharges={Number(extra) || 0}
         transport={Number(transport) || 0}
       />
       <Field
@@ -569,6 +585,7 @@ export function EditScrapPurchaseForm({ row, onChange }: EditFormProps<ScrapPurc
   const [pricePerKg, setPricePerKg] = useState(
     initialPricePerKg(row.price_per_kg, row.cost, row.quantity_kg),
   )
+  const [extra, setExtra] = useState(row.extra_charges ? String(row.extra_charges) : '')
   const [transport, setTransport] = useState(
     row.transport_charges ? String(row.transport_charges) : '',
   )
@@ -583,6 +600,7 @@ export function EditScrapPurchaseForm({ row, onChange }: EditFormProps<ScrapPurc
     scrapTypeId?: string
     quantity?: string
     pricePerKg?: string
+    extra?: string
     transport?: string
     notes?: string
   }) {
@@ -591,6 +609,7 @@ export function EditScrapPurchaseForm({ row, onChange }: EditFormProps<ScrapPurc
     const scrapType = next.scrapTypeId ?? scrapTypeId
     const qty = Number(next.quantity ?? quantity)
     const priceText = next.pricePerKg ?? pricePerKg
+    const extraText = next.extra ?? extra
     const transportText = next.transport ?? transport
     const note = next.notes ?? notes
     const priceValue = Number(priceText)
@@ -605,6 +624,7 @@ export function EditScrapPurchaseForm({ row, onChange }: EditFormProps<ScrapPurc
             quantity_kg: qty,
             price_per_kg: priceValue,
             cost: purchaseCost(priceValue, qty),
+            extra_charges: Number(extraText) || 0,
             transport_charges: Number(transportText) || 0,
             notes: note.trim() || null,
           }
@@ -677,6 +697,17 @@ export function EditScrapPurchaseForm({ row, onChange }: EditFormProps<ScrapPurc
         }}
       />
       <Field
+        label="GST / Other Charges (₹, optional)"
+        type="number"
+        min="0"
+        inputMode="decimal"
+        value={extra}
+        onChange={(e) => {
+          setExtra(e.target.value)
+          emit({ extra: e.target.value })
+        }}
+      />
+      <Field
         label="Transport Charges (₹, optional)"
         type="number"
         min="0"
@@ -691,6 +722,7 @@ export function EditScrapPurchaseForm({ row, onChange }: EditFormProps<ScrapPurc
         pricePerKg={Number(pricePerKg) || 0}
         quantityKg={Number(quantity) || 0}
         materialCost={materialCost}
+        extraCharges={Number(extra) || 0}
         transport={Number(transport) || 0}
       />
       <Field

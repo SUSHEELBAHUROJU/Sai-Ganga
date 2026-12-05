@@ -14,7 +14,10 @@ export type NewScrapPurchase = {
   /** What was paid for the goods: price_per_kg × quantity_kg, computed for the
    *  user rather than typed. Mandatory. */
   cost: number
-  /** Freight, kept separate from cost so total = cost + transport. */
+  /** GST and other charges on the supplier's bill, entered as one total.
+   *  Owed to the supplier, so it goes on their ledger with cost. */
+  extra_charges: number
+  /** Freight, kept separate from cost so total = cost + extra + transport. */
   transport_charges: number
   notes: string | null
 }

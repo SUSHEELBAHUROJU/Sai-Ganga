@@ -28,6 +28,17 @@ function purchaseRate(purchase: RawPurchaseRecordRow): number {
   return purchase.cost != null && purchase.total_qty_kg > 0 ? Number(purchase.cost) / purchase.total_qty_kg : 0
 }
 
+/** What returning `kg` takes off the supplier's dues: kg at the purchase's
+ *  rate plus that kg's share of the GST / other charges (as the DB computes it). */
+function returnValue(purchase: RawPurchaseRecordRow, kg: number): number {
+  const material = Math.round(kg * purchaseRate(purchase) * 100) / 100
+  const extra =
+    purchase.total_qty_kg > 0
+      ? Math.round(((kg * (Number(purchase.extra_charges) || 0)) / purchase.total_qty_kg) * 100) / 100
+      : 0
+  return material + extra
+}
+
 /** The database rejects over-returns with a readable message; show it as-is. */
 function returnErrorMessage(error: unknown): string {
   const e = error as { code?: string; message?: string } | null
@@ -77,7 +88,11 @@ export function ReturnPurchaseModal({ purchase, onClose }: ReturnPurchaseModalPr
       { purchase_id: purchase.id, return_date: returnDate, quantity_kg: kgValue, reason: reason.trim() },
       {
         onSuccess: () => {
+<<<<<<< HEAD
           const value = formatRupees(kgValue * rate)
+=======
+          const value = formatQty(returnValue(purchase, kgValue))
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
           // Only a purchase linked to a supplier is on anyone's ledger.
           showToast(
             purchase.supplier_id && purchase.cost != null
@@ -135,7 +150,11 @@ export function ReturnPurchaseModal({ purchase, onClose }: ReturnPurchaseModalPr
               />
               {kgValue > 0 && (
                 <p className="text-sm text-slate-600 dark:text-slate-300">
+<<<<<<< HEAD
                   Value: <span className="font-bold">{formatRupees(Math.round(kgValue * rate * 100) / 100)}</span> — taken
+=======
+                  Value: <span className="font-bold">₹{formatQty(returnValue(purchase, kgValue))}</span> — taken
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
                   out of stock{purchase.supplier_id && purchase.cost != null ? " and off the supplier's dues" : ''}.
                 </p>
               )}

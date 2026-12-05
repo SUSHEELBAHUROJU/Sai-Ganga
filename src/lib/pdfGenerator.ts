@@ -977,6 +977,7 @@ export type ExpenseReportData = {
     quantityKg: number
     ratePerKg: number | null
     purchasePrice: number | null
+    extra: number
     transport: number
     total: number | null
   }[]
@@ -984,6 +985,7 @@ export type ExpenseReportData = {
   otherExpenses: { entry_date: string; category: string; amount: number; notes: string | null }[]
   totals: {
     purchaseCost: number
+    extra: number
     transport: number
     purchaseTotal: number
     salaries: number
@@ -1012,12 +1014,22 @@ export function generateExpenseReportDoc(
     y,
     [
       { header: 'DATE', x: 2 },
+<<<<<<< HEAD
       { header: 'SUPPLIER', x: 21, width: 44 },
       { header: 'ITEM', x: 67, width: 34 },
       { header: 'QTY (KG)', x: 120, align: 'right' },
       { header: 'RATE/KG', x: 140, align: 'right' },
       { header: 'TRANSPORT', x: 161, align: 'right' },
       { header: 'TOTAL (Rs.)', x: 184, align: 'right', bold: true },
+=======
+      { header: 'SUPPLIER', x: 17, width: 38 },
+      { header: 'ITEM', x: 57, width: 26 },
+      { header: 'QTY (KG)', x: 103, align: 'right' },
+      { header: 'RATE/KG', x: 122, align: 'right' },
+      { header: 'GST/OTHER', x: 143, align: 'right' },
+      { header: 'TRANSPORT', x: 164, align: 'right' },
+      { header: 'TOTAL (Rs.)', x: 186, align: 'right' },
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
     ],
     report.purchases.map((p) => [
       reportDate(p.entry_date),
@@ -1025,6 +1037,7 @@ export function generateExpenseReportDoc(
       p.item,
       num(p.quantityKg),
       p.ratePerKg === null ? '-' : money(p.ratePerKg),
+      money(p.extra),
       money(p.transport),
       p.total === null ? '-' : money(p.total),
     ]),
@@ -1070,6 +1083,7 @@ export function generateExpenseReportDoc(
     y,
     [
       { label: 'Total Purchase Cost', value: `Rs. ${money(report.totals.purchaseCost)}` },
+      { label: 'Total GST / Other Charges', value: `Rs. ${money(report.totals.extra)}` },
       { label: 'Total Transport', value: `Rs. ${money(report.totals.transport)}` },
       { label: 'Total Salaries', value: `Rs. ${money(report.totals.salaries)}` },
       { label: 'Total Other Expenses', value: `Rs. ${money(report.totals.otherExpenses)}` },

@@ -16,6 +16,7 @@ import {
   validateQuantity,
   validateCost,
   validateOptionalTransport,
+  validateOptionalCharge,
 } from '../../lib/validate'
 import { purchaseCost, formatRupees } from '../../lib/format'
 
@@ -32,6 +33,7 @@ export function ScrapPurchaseForm({ entryDate }: { entryDate: string }) {
   const [scrapTypeId, setScrapTypeId] = useState('')
   const [quantityKg, setQuantityKg] = useState('')
   const [pricePerKg, setPricePerKg] = useState('')
+  const [extra, setExtra] = useState('')
   const [transport, setTransport] = useState('')
   const [notes, setNotes] = useState('')
 
@@ -39,7 +41,10 @@ export function ScrapPurchaseForm({ entryDate }: { entryDate: string }) {
   // Rate × weight, recomputed as either one is typed.
   const qtyValue = Number(quantityKg) || 0
   const materialCost = purchaseCost(Number(pricePerKg) || 0, qtyValue)
+  const extraCharges = Number(extra) || 0
   const transportCost = Number(transport) || 0
+  // What the supplier is owed: the goods plus GST / other charges on their bill.
+  const supplierAmount = materialCost + extraCharges
 
   function handleSave() {
     const problem = firstError(
@@ -47,6 +52,7 @@ export function ScrapPurchaseForm({ entryDate }: { entryDate: string }) {
       scrapTypeId ? null : 'Select a scrap type',
       validateQuantity(quantityKg, 'quantity'),
       validateCost(pricePerKg),
+      validateOptionalCharge(extra, 'GST / other charges'),
       validateOptionalTransport(transport),
     )
     if (problem) {
@@ -62,20 +68,26 @@ export function ScrapPurchaseForm({ entryDate }: { entryDate: string }) {
         quantity_kg: qtyValue,
         price_per_kg: Number(pricePerKg),
         cost: materialCost,
+        extra_charges: extraCharges,
         transport_charges: transportCost,
         notes: notes.trim() || null,
       },
       {
         onSuccess: () => {
-          // Material cost (not transport) goes onto the dealer's ledger.
+          // Material cost + GST / other charges (not transport) goes onto the dealer's ledger.
           const dealer = (dealers ?? []).find((d) => d.id === dealerId)
           showToast(
             dealer
+<<<<<<< HEAD
               ? `Purchase Added — ${formatRupees(materialCost)} added to ${dealer.name}'s ledger`
+=======
+              ? `Purchase Added — ₹${formatQty(supplierAmount)} added to ${dealer.name}'s ledger`
+>>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
               : 'Purchase Added!',
           )
           setQuantityKg('')
           setPricePerKg('')
+          setExtra('')
           setTransport('')
           setNotes('')
         },
@@ -131,6 +143,16 @@ export function ScrapPurchaseForm({ entryDate }: { entryDate: string }) {
         />
 
         <Field
+          label="GST / Other Charges (₹, optional)"
+          type="number"
+          min="0"
+          inputMode="decimal"
+          value={extra}
+          onChange={(e) => setExtra(e.target.value)}
+          placeholder="Total GST or other charges on the bill"
+        />
+
+        <Field
           label="Transport Charges (₹, optional)"
           type="number"
           min="0"
@@ -144,6 +166,7 @@ export function ScrapPurchaseForm({ entryDate }: { entryDate: string }) {
           pricePerKg={Number(pricePerKg) || 0}
           quantityKg={qtyValue}
           materialCost={materialCost}
+          extraCharges={extraCharges}
           transport={transportCost}
         />
 
