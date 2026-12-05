@@ -1,9 +1,63 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Factory, Recycle, Package } from 'lucide-react'
+import { Factory, Recycle, Package, Share2 } from 'lucide-react'
 import { useFinishedGoodsStock, useRawMaterialStock, useScrapStock } from '../../hooks/useStock'
 import { LoadingState } from '../../components/States'
 import { StockFlag, StockValue, StockValueKgPcs, stockHealthBorderClass } from '../../components/StockBadges'
 import { formatPipeProductLabel, piecesToKg, formatQty } from '../../lib/format'
+import { useSharePdf } from '../stock-check/weekUtils'
+import type { FinishedGoodsStock, RawMaterialStock, ScrapStock } from '../../hooks/useStock'
+
+// The PDF library is big, so Home doesn't ship it; it's fetched in the
+// background once the stock card shows, so tapping Share opens the share
+// sheet straight away (browsers only allow sharing right after a tap).
+const loadPdf = () => import('../../lib/pdfGenerator')
+
+function ShareStockButton({
+  pipes,
+  scrap,
+  rawMaterials,
+}: {
+  pipes: FinishedGoodsStock[]
+  scrap: ScrapStock[]
+  rawMaterials: RawMaterialStock[]
+}) {
+  const { share, sharing } = useSharePdf()
+
+  useEffect(() => {
+    void loadPdf()
+  }, [])
+
+  async function handleShare() {
+    const { generateCurrentStockReportBlob } = await loadPdf()
+    const asOnLabel = `As on ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
+    const pdf = generateCurrentStockReportBlob({
+      asOnLabel,
+      pipes: [...pipes]
+        .sort((a, b) => (a.diameter_inches ?? 0) - (b.diameter_inches ?? 0) || (a.weight_kg ?? 0) - (b.weight_kg ?? 0))
+        .map((p) => ({
+          label: formatPipeProductLabel(p.diameter_inches ?? 0, p.weight_kg ?? 0),
+          pcs: p.current_stock ?? 0,
+          kg: piecesToKg(p.current_stock ?? 0, p.weight_kg ?? 0),
+        })),
+      scrap: scrap.map((s) => ({ name: s.name ?? '', kg: s.current_stock ?? 0 })),
+      rawMaterials: rawMaterials.map((m) => ({ name: m.name ?? '', kg: m.current_stock ?? 0 })),
+    })
+    await share(pdf, `Current Stock — ${asOnLabel}`)
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleShare}
+      disabled={sharing}
+      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-green-600 px-3 text-sm font-semibold text-white shadow-sm hover:bg-green-700 disabled:opacity-60"
+    >
+      <Share2 className="h-4 w-4" />
+      {sharing ? 'Preparing…' : 'Share PDF'}
+    </button>
+  )
+}
 
 const TOP_PIPE_COUNT = 5
 
@@ -102,7 +156,10 @@ export function DashboardCurrentStock() {
 
   return (
     <div>
-      <h3 className="mb-3 text-sm font-semibold text-slate-500 dark:text-slate-400">Current Stock</h3>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400">Current Stock</h3>
+        <ShareStockButton pipes={activePipes} scrap={activeScrapTypes} rawMaterials={activeMaterials} />
+      </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <GroupCard icon={Factory} title="Finished Pipes">

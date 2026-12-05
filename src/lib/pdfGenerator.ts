@@ -1417,6 +1417,76 @@ export function generateRecordsReportBlob(report: RecordsReportData, periodLabel
   )
 }
 
+export type CurrentStockReportData = {
+  /** "As on 5 Dec 2026" — stock is a moment, not a period. */
+  asOnLabel: string
+  pipes: { label: string; pcs: number; kg: number }[]
+  scrap: { name: string; kg: number }[]
+  rawMaterials: { name: string; kg: number }[]
+}
+
+/**
+ * Live stock as a one-page PDF to send on WhatsApp. Pipes, scrap and raw
+ * material stay in separate tables with their own totals — they're different
+ * stocks and are never added together. Below-zero rows print in red.
+ */
+export function generateCurrentStockReportDoc(report: CurrentStockReportData): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  let y = drawReportHeader(doc, 'Current Stock', report.asOnLabel)
+
+  const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0)
+  const pipesKg = sum(report.pipes.map((p) => p.kg))
+  const pipesPcs = sum(report.pipes.map((p) => p.pcs))
+  const scrapKg = sum(report.scrap.map((s) => s.kg))
+  const rawKg = sum(report.rawMaterials.map((m) => m.kg))
+  const redIfNegative = (cell: string) => (cell.trim().startsWith('-') ? RED : undefined)
+
+  y = drawKeyFigures(doc, y, [
+    { label: 'Finished pipes', value: `${num(pipesKg)} kg`, tone: pipesKg < 0 ? 'red' : 'navy', note: `${num(pipesPcs)} pcs` },
+    { label: 'Scrap', value: `${num(scrapKg)} kg`, tone: scrapKg < 0 ? 'red' : 'navy' },
+    { label: 'Raw materials', value: `${num(rawKg)} kg`, tone: rawKg < 0 ? 'red' : 'navy' },
+  ])
+
+  y = drawSectionTitle(doc, y, `Finished Pipes (${report.pipes.length} sizes)`)
+  y = drawReportTable(
+    doc,
+    y,
+    [
+      { header: 'S.NO', x: 2 },
+      { header: 'PIPE SIZE', x: 16, width: 90 },
+      { header: 'PIECES', x: 150, align: 'right', color: redIfNegative },
+      { header: 'WEIGHT (KG)', x: 184, align: 'right', bold: true, color: redIfNegative },
+    ],
+    report.pipes.map((p, i) => [String(i + 1), p.label, num(p.pcs), num(p.kg)]),
+    'No pipe sizes.',
+    report.pipes.length ? ['', 'TOTAL', num(pipesPcs), num(pipesKg)] : undefined,
+  )
+
+  const kgTable = (title: string, rows: { name: string; kg: number }[], total: number, empty: string) => {
+    y = drawSectionTitle(doc, y, title)
+    y = drawReportTable(
+      doc,
+      y,
+      [
+        { header: 'S.NO', x: 2 },
+        { header: 'NAME', x: 16, width: 120 },
+        { header: 'STOCK (KG)', x: 184, align: 'right', bold: true, color: redIfNegative },
+      ],
+      rows.map((r, i) => [String(i + 1), r.name, num(r.kg)]),
+      empty,
+      rows.length ? ['', 'TOTAL', num(total)] : undefined,
+    )
+  }
+  kgTable('Scrap', report.scrap, scrapKg, 'No scrap types.')
+  kgTable('Raw Materials', report.rawMaterials, rawKg, 'No raw material types.')
+
+  return finishReport(doc)
+}
+
+export function generateCurrentStockReportBlob(report: CurrentStockReportData) {
+  return reportBlob(generateCurrentStockReportDoc(report), `Current_Stock_${slug(report.asOnLabel)}.pdf`)
+}
+
 /** The same colour for each part as on screen (purple, amber, sky, slate, rose). */
 const PART_RGB: Record<CostPartKey, Rgb> = {
   material: [147, 51, 234],

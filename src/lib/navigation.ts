@@ -12,8 +12,8 @@ export type NavItem = {
 // Ordered by how much each screen is actually used (live data, Dec 2026):
 // sales ~1,400 lines, payments ~340 (customer + supplier), production ~620,
 // purchases ~90, stock counts 8, expenses 3. Primary = the bottom bar on
-// phones; the rest sit under "More", most used first. Purchase also has its
-// own button on Home, so it stays one tap away.
+// phones (the four entry screens + Ledger); the rest sit under "More", most
+// used first.
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Home', icon: Home, badgeClass: 'bg-brand-red' },
   {
@@ -24,20 +24,20 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
   },
   {
     path: '/production/add',
-    label: 'Production',
+    label: 'Produce',
     icon: ACTION_STYLES.production.icon,
     badgeClass: ACTION_STYLES.production.solid,
   },
-  { path: '/ledger', label: 'Ledger', icon: Wallet, badgeClass: 'bg-red-500' },
-]
-
-export const SECONDARY_NAV_ITEMS: NavItem[] = [
   {
     path: '/purchases/add',
     label: 'Purchase',
     icon: ACTION_STYLES.purchase.icon,
     badgeClass: ACTION_STYLES.purchase.solid,
   },
+  { path: '/ledger', label: 'Ledger', icon: Wallet, badgeClass: 'bg-red-500' },
+]
+
+export const SECONDARY_NAV_ITEMS: NavItem[] = [
   { path: '/records', label: 'Records', icon: History, badgeClass: 'bg-slate-500' },
   { path: '/reports', label: 'Reports', icon: ACTION_STYLES.stock.icon, badgeClass: ACTION_STYLES.stock.solid },
   { path: '/stock-check', label: 'Stock Check', icon: ClipboardList, badgeClass: 'bg-purple-600' },

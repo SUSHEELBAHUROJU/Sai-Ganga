@@ -46,6 +46,14 @@ export function AppShell() {
   const [moreOpen, setMoreOpen] = useState(false)
   const isSecondaryActive = SECONDARY_NAV_ITEMS.some((item) => location.pathname.startsWith(item.path))
 
+  // The bottom bar sits above the "More" sheet, so it stays tappable while the
+  // sheet is open. Any navigation — a bottom-bar tab, a link, the phone's back
+  // button — closes the sheet; the onClick below also covers tapping the tab
+  // you're already on, which doesn't change the location.
+  useEffect(() => {
+    setMoreOpen(false)
+  }, [location.pathname, location.search])
+
   // The PDFs print the business name from Settings → Billing in their footer.
   const { data: companySettings } = useCompanySettings()
   useEffect(() => {
@@ -105,7 +113,7 @@ export function AppShell() {
           <Outlet />
         </main>
 
-        {/* "More" sheet — mobile, holds Records / Reports / Settings */}
+        {/* "More" sheet — mobile, holds the screens not in the bottom bar */}
         {moreOpen && (
           <div className="fixed inset-0 z-20 md:hidden" role="dialog" aria-label="More">
             <button
@@ -153,6 +161,7 @@ export function AppShell() {
               key={item.path}
               to={item.path}
               end={item.path === '/'}
+              onClick={() => setMoreOpen(false)}
               className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2"
             >
               {({ isActive }) => (
@@ -177,8 +186,9 @@ export function AppShell() {
           ))}
           <button
             type="button"
-            onClick={() => setMoreOpen(true)}
+            onClick={() => setMoreOpen((open) => !open)}
             aria-label="More"
+            aria-expanded={moreOpen}
             className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2"
           >
             <span
