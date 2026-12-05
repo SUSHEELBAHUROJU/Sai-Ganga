@@ -28,7 +28,7 @@ $$;
 revoke execute on function purchase_return_extra(numeric, numeric, numeric) from public;
 grant execute on function purchase_return_extra(numeric, numeric, numeric) to authenticated;
 
--- Same shape as 20260928000000.
+-- Same shape as 20260928000000 (not redefined since).
 create or replace view supplier_ledger_balance
   with (security_invoker = true) as
 with txn_totals as (
@@ -94,7 +94,8 @@ select
 from parties pa
 left join txn_totals t on t.party_type = pa.party_type and t.party_id = pa.party_id;
 
--- Same shape as 20260926010000; adds 'return' events, which reduce what is owed.
+-- Same shape as 20261030010000 (with paid_by_customer_*); purchases and
+-- returns now include GST / other charges.
 create or replace function rpc_supplier_passbook(p_party_type text, p_party_id uuid)
 returns table (
   id uuid,
@@ -112,7 +113,9 @@ returns table (
   bank_account text,
   paid_by text,
   note text,
-  created_at timestamptz
+  created_at timestamptz,
+  paid_by_customer_id uuid,
+  paid_by_customer_name text
 )
 language sql stable as $$
   with events as (
@@ -120,7 +123,8 @@ language sql stable as $$
       rp.id, 'purchase'::text as kind, rp.entry_date, rp.cost + rp.extra_charges as amount,
       rt.name as item_name, rp.total_qty_kg as quantity_kg, rp.price_per_kg,
       null::text as payment_mode, null::text as payment_app, null::text as paid_to, null::text as reference_no,
-      null::text as bank_account, null::text as paid_by, rp.notes as note, rp.created_at
+      null::text as bank_account, null::text as paid_by, rp.notes as note, rp.created_at,
+      null::uuid as paid_by_customer_id, null::text as paid_by_customer_name
     from raw_material_purchases rp
     left join raw_material_types rt on rt.id = rp.raw_material_type_id
     where p_party_type = 'supplier' and rp.supplier_id = p_party_id and rp.cost is not null
@@ -133,7 +137,8 @@ language sql stable as $$
         + purchase_return_extra(r.quantity_kg, rp.extra_charges, rp.total_qty_kg),
       rt.name, r.quantity_kg,
       coalesce(rp.price_per_kg, case when rp.total_qty_kg > 0 then round(rp.cost / rp.total_qty_kg, 2) end),
-      null, null, null, null, null, null, r.reason, r.created_at
+      null, null, null, null, null, null, r.reason, r.created_at,
+      null, null
     from raw_material_purchase_returns r
     join raw_material_purchases rp on rp.id = r.purchase_id
     left join raw_material_types rt on rt.id = rp.raw_material_type_id
@@ -144,7 +149,8 @@ language sql stable as $$
     select
       sp.id, 'purchase', sp.entry_date, sp.cost + sp.extra_charges,
       st.name, sp.quantity_kg, sp.price_per_kg,
-      null, null, null, null, null, null, sp.notes, sp.created_at
+      null, null, null, null, null, null, sp.notes, sp.created_at,
+      null, null
     from scrap_purchases sp
     left join scrap_types st on st.id = sp.scrap_type_id
     where p_party_type = 'scrap_dealer' and sp.scrap_dealer_id = p_party_id and sp.cost is not null
@@ -154,8 +160,11 @@ language sql stable as $$
     select
       t.id, t.type, t.date, t.amount,
       null, null, null,
-      t.payment_mode, t.payment_app, t.paid_to, t.reference_no, t.bank_account, t.paid_by, t.note, t.created_at
+      t.payment_mode, t.payment_app, t.paid_to, t.reference_no, t.bank_account, t.paid_by, t.note, t.created_at,
+      c.id, c.name
     from supplier_ledger_transactions t
+    left join ledger_transactions lt on lt.id = t.customer_ledger_txn_id
+    left join customers c on c.id = lt.customer_id
     where t.party_type = p_party_type
       and coalesce(t.supplier_id, t.scrap_dealer_id) = p_party_id
   )
@@ -164,7 +173,8 @@ language sql stable as $$
     sum(case when kind in ('payment', 'return') then -amount else amount end)
       over (order by entry_date, created_at, id rows between unbounded preceding and current row) as running_balance,
     item_name, quantity_kg, price_per_kg,
-    payment_mode, payment_app, paid_to, reference_no, bank_account, paid_by, note, created_at
+    payment_mode, payment_app, paid_to, reference_no, bank_account, paid_by, note, created_at,
+    paid_by_customer_id, paid_by_customer_name
   from events
   order by entry_date desc, created_at desc, id desc;
 $$;

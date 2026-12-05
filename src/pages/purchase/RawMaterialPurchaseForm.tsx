@@ -71,8 +71,6 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
   const materialCost = purchaseCost(Number(pricePerKg) || 0, totalQtyKg)
   const extraCharges = Number(extra) || 0
   const transportCost = Number(transport) || 0
-  // What the supplier is owed: the goods plus GST / other charges on their bill.
-  const supplierAmount = materialCost + extraCharges
 
   // Has the item editor been started? An untouched editor is ignored on save
   // once at least one item is in the list.
@@ -86,15 +84,12 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
     setNumBags('')
     setDirectKg('')
     setPricePerKg('')
-<<<<<<< HEAD
   }
 
   function resetAmounts() {
     clearItemEditor()
     setItems([])
-=======
     setExtra('')
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
     setTransport('')
     setNotes('')
   }
@@ -110,7 +105,6 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
           )
         : validateQuantity(directKg, 'total quantity'),
       validateCost(pricePerKg),
-<<<<<<< HEAD
     )
     if (problem || !materialTypeId) {
       showToast(problem ?? 'Select a material type', 'error')
@@ -145,9 +139,7 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
   function handleSave() {
     const supplierProblem = firstError(
       supplierId ? null : 'Select a supplier',
-=======
       validateOptionalCharge(extra, 'GST / other charges'),
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
       validateOptionalTransport(transport),
     )
     if (supplierProblem) {
@@ -155,7 +147,6 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
       return
     }
 
-<<<<<<< HEAD
     // Everything in the list, plus the item being edited if it was started
     // (or if the list is empty — the plain one-material purchase).
     let toSave = items
@@ -165,40 +156,11 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
       toSave = [...items, item]
     }
 
-    const transportShares = splitTransportByWeight(
-      transportCost,
-      toSave.map((i) => i.totalQtyKg),
-=======
-    addPurchase.mutate(
-      {
-        entry_date: entryDate,
-        raw_material_type_id: materialTypeId,
-        supplier_id: supplierId,
-        entry_mode: entryMode,
-        pack_kg: entryMode === 'bag' ? packKg : null,
-        num_bags: entryMode === 'bag' ? Number(numBags) : null,
-        total_qty_kg: totalQtyKg,
-        price_per_kg: Number(pricePerKg),
-        cost: materialCost,
-        extra_charges: extraCharges,
-        transport_charges: transportCost,
-        notes: notes.trim() || null,
-      },
-      {
-        onSuccess: () => {
-          // Material cost + GST / other charges (not transport) goes onto the supplier's ledger.
-          const supplier = (suppliers ?? []).find((sp) => sp.id === supplierId)
-          showToast(
-            supplier
-              ? `Purchase Added — ₹${formatQty(supplierAmount)} added to ${supplier.name}'s ledger`
-              : 'Purchase Added!',
-          )
-          resetAmounts()
-        },
-        onError: () => showToast('Could not save purchase', 'error'),
-      },
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
-    )
+    // Transport and GST / other charges are entered once for the whole
+    // delivery and shared across its items by weight.
+    const weights = toSave.map((i) => i.totalQtyKg)
+    const transportShares = splitTransportByWeight(transportCost, weights)
+    const extraShares = splitTransportByWeight(extraCharges, weights)
     const trimmedNotes = notes.trim() || null
     const rows: NewRawMaterialPurchase[] = toSave.map((item, idx) => ({
       entry_date: entryDate,
@@ -210,19 +172,22 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
       total_qty_kg: item.totalQtyKg,
       price_per_kg: item.pricePerKg,
       cost: item.cost,
+      extra_charges: extraShares[idx],
       transport_charges: transportShares[idx],
       notes: trimmedNotes,
     }))
-    const totalMaterial = Math.round(rows.reduce((sum, r) => sum + r.cost, 0) * 100) / 100
+    // What the supplier is owed: the goods plus GST / other charges on their bill.
+    const supplierAmount =
+      Math.round(rows.reduce((sum, r) => sum + r.cost + r.extra_charges, 0) * 100) / 100
 
     addPurchase.mutate(rows, {
       onSuccess: () => {
-        // Material cost (not transport) goes onto the supplier's ledger.
+        // Material cost + GST / other charges (not transport) goes onto the supplier's ledger.
         const supplier = (suppliers ?? []).find((sp) => sp.id === supplierId)
         const what = rows.length > 1 ? `${rows.length} items` : 'Purchase'
         showToast(
           supplier
-            ? `${what} saved — ${formatRupees(totalMaterial)} added to ${supplier.name}'s ledger`
+            ? `${what} saved — ${formatRupees(supplierAmount)} added to ${supplier.name}'s ledger`
             : `${what} saved!`,
         )
         resetAmounts()
@@ -400,20 +365,7 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
         </div>
 
         <Field
-<<<<<<< HEAD
-          label={items.length > 0 ? 'Transport Charges for the whole load (₹, optional)' : 'Transport Charges (₹, optional)'}
-=======
-          label="Price per kg (₹)"
-          type="number"
-          min="0"
-          inputMode="decimal"
-          value={pricePerKg}
-          onChange={(e) => setPricePerKg(e.target.value)}
-          placeholder="Rate agreed with the supplier"
-        />
-
-        <Field
-          label="GST / Other Charges (₹, optional)"
+          label={items.length > 0 ? 'GST / Other Charges for the whole bill (₹, optional)' : 'GST / Other Charges (₹, optional)'}
           type="number"
           min="0"
           inputMode="decimal"
@@ -423,8 +375,7 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
         />
 
         <Field
-          label="Transport Charges (₹, optional)"
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
+          label={items.length > 0 ? 'Transport Charges for the whole load (₹, optional)' : 'Transport Charges (₹, optional)'}
           type="number"
           min="0"
           inputMode="decimal"
@@ -433,12 +384,12 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
           placeholder="0"
         />
 
-<<<<<<< HEAD
         {items.length === 0 ? (
           <PurchaseCostSummary
             pricePerKg={Number(pricePerKg) || 0}
             quantityKg={totalQtyKg}
             materialCost={materialCost}
+            extraCharges={extraCharges}
             transport={transportCost}
           />
         ) : (
@@ -451,6 +402,16 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
                 {formatRupees(deliveryMaterialCost)}
               </span>
             </div>
+            {extraCharges > 0 && (
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-xs text-orange-700/80 dark:text-orange-400/80">
+                  GST / other charges (shared by weight)
+                </span>
+                <span className="font-semibold tabular-nums text-orange-700 dark:text-orange-400">
+                  {formatRupees(extraCharges)}
+                </span>
+              </div>
+            )}
             {transportCost > 0 && (
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-xs text-orange-700/80 dark:text-orange-400/80">
@@ -464,20 +425,11 @@ export function RawMaterialPurchaseForm({ entryDate }: { entryDate: string }) {
             <div className="flex items-baseline justify-between gap-3 border-t border-orange-200 pt-2 dark:border-orange-900/60">
               <span className="text-xs font-medium text-orange-700 dark:text-orange-400">Total Purchase Cost</span>
               <span className="text-lg font-bold tabular-nums text-orange-700 dark:text-orange-400">
-                {formatRupees(deliveryMaterialCost + transportCost)}
+                {formatRupees(deliveryMaterialCost + extraCharges + transportCost)}
               </span>
             </div>
           </div>
         )}
-=======
-        <PurchaseCostSummary
-          pricePerKg={Number(pricePerKg) || 0}
-          quantityKg={totalQtyKg}
-          materialCost={materialCost}
-          extraCharges={extraCharges}
-          transport={transportCost}
-        />
->>>>>>> dcdb6e1 (feat: add extra charges for purchases, including GST and other supplier charges)
 
         <Field
           label="Notes (optional)"

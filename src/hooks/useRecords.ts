@@ -72,24 +72,33 @@ export function rawPurchaseSupplierName(row: RawPurchaseRecordRow): string | nul
   return row.raw_material_suppliers?.name ?? row.supplier_name ?? null
 }
 
-/** What a purchase cost: rate per kg, material cost, transport, and the two together. */
-export type PurchaseMoney = { kg: number; rate: number | null; cost: number; transport: number; total: number }
+/** What a purchase cost: rate per kg, material cost, GST / other charges, transport, and all together. */
+export type PurchaseMoney = {
+  kg: number
+  rate: number | null
+  cost: number
+  extra: number
+  transport: number
+  total: number
+}
 
 export function purchaseMoney(record: EntryRecord): PurchaseMoney | null {
   if (record.kind !== 'raw_material_purchase' && record.kind !== 'scrap_purchase') return null
   const kg = Number(record.kind === 'raw_material_purchase' ? record.row.total_qty_kg : record.row.quantity_kg) || 0
   const cost = Number(record.row.cost) || 0
+  const extra = Number(record.row.extra_charges) || 0
   const transport = Number(record.row.transport_charges) || 0
   const rate = record.row.price_per_kg != null ? Number(record.row.price_per_kg) : kg > 0 && cost > 0 ? cost / kg : null
-  return { kg, rate, cost, transport, total: cost + transport }
+  return { kg, rate, cost, extra, transport, total: cost + extra + transport }
 }
 
-/** "4500 kg × ₹82/kg = ₹3,69,000 + ₹1,500 transport" — `rupee` is "₹" on screen, "Rs. " in PDFs. */
+/** "4500 kg × ₹82/kg = ₹3,69,000 + ₹66,420 GST/other + ₹1,500 transport" — `rupee` is "₹" on screen, "Rs. " in PDFs. */
 export function purchasePriceText(m: PurchaseMoney, rupee = '₹'): string {
   const money = (n: number) => `${rupee}${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
   const base =
     m.rate !== null ? `${formatQty(m.kg)} kg × ${money(Math.round(m.rate * 100) / 100)}/kg = ${money(m.cost)}` : `No price entered`
-  return m.transport > 0 ? `${base} + ${money(m.transport)} transport` : base
+  const withExtra = m.extra > 0 ? `${base} + ${money(m.extra)} GST/other` : base
+  return m.transport > 0 ? `${withExtra} + ${money(m.transport)} transport` : withExtra
 }
 
 /**
