@@ -10,6 +10,7 @@ import type {
   RateRow,
   SalaryMode,
   SalaryPayment,
+  WeeklyEarning,
   WorkerCategory,
 } from '../lib/salary'
 
@@ -355,6 +356,27 @@ export function useDeleteExtraWage() {
       if (error) throw error
     },
     onSuccess: () => invalidateSalary(queryClient),
+  })
+}
+
+/**
+ * Every operator's earnings per Mon–Sun week, all time — what each week's
+ * "brought forward" is worked out from. Added up in the database
+ * (salary_operator_weekly_earnings), so it's one small row per operator-week.
+ */
+export function useOperatorWeeklyEarnings() {
+  return useQuery({
+    queryKey: ['salary', 'operator_weekly'],
+    queryFn: async (): Promise<WeeklyEarning[]> => {
+      const rows = await fetchAll<any>(() =>
+        supabase
+          .from('salary_operator_weekly_earnings')
+          .select('worker_id, week_start, amount')
+          .order('week_start')
+          .order('worker_id'),
+      )
+      return rows.map((r) => ({ worker_id: r.worker_id, week_start: r.week_start, amount: Number(r.amount) || 0 }))
+    },
   })
 }
 

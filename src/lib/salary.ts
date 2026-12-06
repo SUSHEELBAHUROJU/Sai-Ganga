@@ -445,3 +445,107 @@ export function cashPaidInRange(payments: SalaryPayment[], period: Period, worke
       .map((p) => p.amount),
   )
 }
+
+/* -------------------------------------------------- operator running account */
+
+/*
+ * Operators are paid on a running account rather than week by week. Earn
+ * ₹50,000 this week, get ₹40,000 now, and the ₹10,000 left is brought
+ * forward into next week, where it can be paid along with that week's pay.
+ * Paying more than is due — or giving an advance — takes the balance below
+ * zero: money he has received ahead, taken off what he earns next.
+ *
+ *   brought forward + earned this week − paid this week = carried forward
+ *
+ * A payment counts in the week it was paid for (its period); an advance,
+ * which has no period, counts in the week of the day it was given. Only
+ * cash/UPI/bank counts — an "adjust from advance" row moves no money.
+ */
+
+export type WeeklyEarning = { worker_id: string; week_start: string; amount: number }
+
+/** The Mon–Sun week a payment counts in, on an operator's running account. */
+export function operatorPaymentWeek(p: SalaryPayment): Period {
+  return p.kind === 'salary' && p.period_start && p.period_end
+    ? { start: p.period_start, end: p.period_end }
+    : weekPeriod(p.paid_on)
+}
+
+export type OperatorAccount = {
+  /** Owed from earlier weeks (negative: advance he already holds). */
+  broughtForward: number
+  earned: number
+  /** broughtForward + earned. */
+  due: number
+  /** Cash/UPI/bank paid in this week, salary and advances. */
+  paid: number
+  /** due − paid: owed into next week (negative: advance with him). */
+  carriedForward: number
+  /** The payments counted in this week. */
+  payments: SalaryPayment[]
+}
+
+/**
+ * One operator's account for one week. `earnings` are their weekly totals
+ * (any weeks — earlier ones make up what's brought forward); `thisWeekEarned`
+ * is the week's own total worked out from its lines, so the account agrees
+ * exactly with the day-by-day list shown beside it.
+ */
+export function operatorAccount(
+  workerId: string,
+  week: Period,
+  thisWeekEarned: number,
+  earnings: WeeklyEarning[],
+  payments: SalaryPayment[],
+): OperatorAccount {
+  const counted = payments.filter((p) => isLive(p) && p.worker_id === workerId && p.method !== 'advance_adjust')
+  let earlierEarned = 0
+  for (const e of earnings) {
+    if (e.worker_id === workerId && e.week_start < week.start) earlierEarned += toPaise(e.amount)
+  }
+  let earlierPaid = 0
+  let paidNow = 0
+  const inWeek: SalaryPayment[] = []
+  for (const p of counted) {
+    const w = operatorPaymentWeek(p)
+    if (w.start < week.start) earlierPaid += toPaise(p.amount)
+    else if (w.start === week.start) {
+      paidNow += toPaise(p.amount)
+      inWeek.push(p)
+    }
+  }
+  const bf = earlierEarned - earlierPaid
+  const due = bf + toPaise(thisWeekEarned)
+  return {
+    broughtForward: fromPaise(bf),
+    earned: thisWeekEarned,
+    due: fromPaise(due),
+    paid: fromPaise(paidNow),
+    carriedForward: fromPaise(due - paidNow),
+    payments: inWeek,
+  }
+}
+
+/** The account's figures in the same shape as any other period, for lists and totals. */
+export function operatorPeriodPayment(a: OperatorAccount): PeriodPayment {
+  const earned = toPaise(a.earned)
+  const paid = toPaise(a.paid)
+  const cf = toPaise(a.carriedForward)
+  const bf = toPaise(a.broughtForward)
+  const status: PaymentStatus =
+    earned <= 0 && paid <= 0 && bf === 0
+      ? 'no_work'
+      : cf <= 0
+        ? 'paid'
+        : paid > 0
+          ? 'partial'
+          : 'pending'
+  return {
+    payable: a.earned,
+    paid: a.paid,
+    fromAdvance: 0,
+    pending: fromPaise(Math.max(0, cf)),
+    overpaid: fromPaise(Math.max(0, -cf)),
+    status,
+  }
+}

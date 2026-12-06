@@ -1,5 +1,11 @@
 import { useEffect, useMemo } from 'react'
-import { useOperatorWork, useSalaryAttendance, useSalaryPayments, useSalaryWorkers } from '../../hooks/useSalary'
+import {
+  useOperatorWeeklyEarnings,
+  useOperatorWork,
+  useSalaryAttendance,
+  useSalaryPayments,
+  useSalaryWorkers,
+} from '../../hooks/useSalary'
 import type { SalaryRangeData } from './salaryData'
 
 // The PDF library is large, so it's fetched in the background once a salary
@@ -13,6 +19,7 @@ export function useSalaryRange(from: string, to: string) {
   const work = useOperatorWork(from, to)
   const attendance = useSalaryAttendance(from, to)
   const payments = useSalaryPayments()
+  const weekly = useOperatorWeeklyEarnings()
 
   useEffect(() => {
     void loadPdf()
@@ -20,17 +27,17 @@ export function useSalaryRange(from: string, to: string) {
 
   const data = useMemo<SalaryRangeData | null>(
     () =>
-      work.data && attendance.data && payments.data
-        ? { work: work.data, attendance: attendance.data, payments: payments.data }
+      work.data && attendance.data && payments.data && weekly.data
+        ? { work: work.data, attendance: attendance.data, payments: payments.data, operatorWeekly: weekly.data }
         : null,
-    [work.data, attendance.data, payments.data],
+    [work.data, attendance.data, payments.data, weekly.data],
   )
 
   return {
     workers: workers.data ?? null,
     data,
-    isLoading: workers.isLoading || work.isLoading || attendance.isLoading || payments.isLoading,
-    error: workers.error ?? work.error ?? attendance.error ?? payments.error,
+    isLoading: workers.isLoading || work.isLoading || attendance.isLoading || payments.isLoading || weekly.isLoading,
+    error: workers.error ?? work.error ?? attendance.error ?? payments.error ?? weekly.error,
   }
 }
 

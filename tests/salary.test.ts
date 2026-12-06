@@ -4,6 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   advanceOutstanding,
+  operatorAccount,
+  operatorPeriodPayment,
   cashPaidInRange,
   dailyWagePeriod,
   employeeMonth,
@@ -251,4 +253,53 @@ test('cash paid in a range counts salary and advances by paid date, not adjustme
   ]
   assert.equal(cashPaidInRange(payments, { start: '2026-11-09', end: '2026-11-15' }), 1250.5)
   assert.equal(cashPaidInRange(payments, { start: '2026-11-09', end: '2026-11-15' }, new Set(['nobody'])), 0)
+})
+
+test('operator running account: earn 50k, pay 40k, 10k carried into next week', () => {
+  const w1 = { start: '2026-11-02', end: '2026-11-08' }
+  const w2 = { start: '2026-11-09', end: '2026-11-15' }
+  const earnings = [
+    { worker_id: W, week_start: '2026-11-02', amount: 50000 },
+    { worker_id: W, week_start: '2026-11-09', amount: 30000 },
+  ]
+  const payments = [
+    payment({ amount: 40000, period_start: w1.start, period_end: w1.end, paid_on: '2026-11-09' }),
+    payment({ amount: 25000, period_start: w2.start, period_end: w2.end, paid_on: '2026-11-16' }),
+  ]
+  const a1 = operatorAccount(W, w1, 50000, earnings, payments)
+  assert.deepEqual(
+    [a1.broughtForward, a1.earned, a1.due, a1.paid, a1.carriedForward],
+    [0, 50000, 50000, 40000, 10000],
+  )
+  assert.equal(operatorPeriodPayment(a1).status, 'partial')
+  const a2 = operatorAccount(W, w2, 30000, earnings, payments)
+  assert.deepEqual(
+    [a2.broughtForward, a2.due, a2.paid, a2.carriedForward],
+    [10000, 40000, 25000, 15000],
+  )
+  assert.equal(operatorPeriodPayment(a2).pending, 15000)
+})
+
+test('operator advance: counted in the week given, taken off what is earned next', () => {
+  const w1 = { start: '2026-11-02', end: '2026-11-08' }
+  const w2 = { start: '2026-11-09', end: '2026-11-15' }
+  const earnings = [{ worker_id: W, week_start: '2026-11-09', amount: 8000 }]
+  const payments = [
+    payment({ amount: 3000, kind: 'advance', period_start: null, period_end: null, paid_on: '2026-11-05' }),
+    // Voided and adjust-from-advance rows move no money on the account.
+    payment({ amount: 999, period_start: w2.start, period_end: w2.end, voided_at: 'x', void_reason: 'y' }),
+    payment({ amount: 500, method: 'advance_adjust', period_start: w2.start, period_end: w2.end }),
+  ]
+  const a1 = operatorAccount(W, w1, 0, earnings, payments)
+  assert.equal(a1.carriedForward, -3000)
+  assert.equal(operatorPeriodPayment(a1).overpaid, 3000)
+  assert.equal(operatorPeriodPayment(a1).status, 'paid')
+  const a2 = operatorAccount(W, w2, 8000, earnings, payments)
+  assert.deepEqual([a2.broughtForward, a2.due, a2.paid, a2.carriedForward], [-3000, 5000, 0, 5000])
+  assert.equal(operatorPeriodPayment(a2).status, 'pending')
+})
+
+test('operator week with nothing earned, paid or brought forward is "no work"', () => {
+  const w = { start: '2026-11-02', end: '2026-11-08' }
+  assert.equal(operatorPeriodPayment(operatorAccount(W, w, 0, [], [])).status, 'no_work')
 })

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { HandCoins, History, Wallet } from 'lucide-react'
 import type { SalaryWorker } from '../../hooks/useSalary'
 import { formatRupees } from '../../lib/format'
-import { METHOD_LABEL, advanceOutstanding, type Period } from '../../lib/salary'
+import { METHOD_LABEL, advanceOutstanding, type OperatorAccount, type Period } from '../../lib/salary'
 import { PaySalaryModal } from './PaySalaryModal'
 import { WorkerHistoryModal } from './WorkerHistoryModal'
 import { buildWorkerReport, type SalaryRangeData, type WorkerPeriod } from './salaryData'
@@ -32,14 +32,20 @@ export function PaymentSection({
 }) {
   const [paying, setPaying] = useState<'salary' | 'advance' | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const advanceLeft = advanceOutstanding(data.payments, worker.id)
-  const { payment, payments } = summary
+  const { payment, payments, account } = summary
+  // Operators run on an account: the advance is already inside the balance.
+  const advanceLeft = account ? 0 : advanceOutstanding(data.payments, worker.id)
+  const payDue = account ? Math.max(0, account.due) : payment.pending
 
   return (
     <SectionCard title="Salary & Payments" action={<StatusBadge status={payment.status} />}>
       <div className="space-y-3">
-        <MoneyTriplet payable={payment.payable} paid={payment.paid} pending={payment.pending} />
-        {payment.overpaid > 0 && (
+        {account ? (
+          <OperatorAccountLines account={account} />
+        ) : (
+          <MoneyTriplet payable={payment.payable} paid={payment.paid} pending={payment.pending} />
+        )}
+        {!account && payment.overpaid > 0 && (
           <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
             Paid {formatRupees(payment.overpaid)} more than earned — the work records changed after paying.
           </p>
@@ -55,7 +61,8 @@ export function PaymentSection({
             {payments.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-2">
                 <span className="text-slate-600 dark:text-slate-300">
-                  {dateText(p.paid_on)} · {METHOD_LABEL[p.method]}
+                  {dateText(p.paid_on)} · {p.kind === 'advance' ? 'Advance · ' : ''}
+                  {METHOD_LABEL[p.method]}
                   {p.notes ? ` · ${p.notes}` : ''}
                 </span>
                 <span className="font-semibold tabular-nums text-green-700 dark:text-green-400">{formatRupees(p.amount)}</span>
@@ -68,7 +75,7 @@ export function PaymentSection({
           <button
             type="button"
             onClick={() => setPaying('salary')}
-            disabled={payment.pending <= 0}
+            disabled={payDue <= 0}
             className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-green-600 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-40"
           >
             <Wallet className="h-4 w-4" />
@@ -112,5 +119,45 @@ export function PaymentSection({
       )}
       {historyOpen && <WorkerHistoryModal open onClose={() => setHistoryOpen(false)} worker={worker} />}
     </SectionCard>
+  )
+}
+
+/**
+ * An operator's week as a running account:
+ *   brought forward + earned this week − paid this week = carried forward.
+ * A balance below zero is money he has received ahead (an advance).
+ */
+function OperatorAccountLines({ account }: { account: OperatorAccount }) {
+  const balance = (n: number) =>
+    n < 0 ? `${formatRupees(-n)} advance with him` : n > 0 ? `${formatRupees(n)} to pay` : 'Nothing'
+  const row = (label: string, value: string, className = '') => (
+    <li className={`flex items-baseline justify-between gap-2 ${className}`}>
+      <span>{label}</span>
+      <span className="text-right tabular-nums">{value}</span>
+    </li>
+  )
+  const cf = account.carriedForward
+  return (
+    <ul className="space-y-1 text-sm text-slate-700 dark:text-slate-300">
+      {row(
+        'Brought forward',
+        balance(account.broughtForward),
+        account.broughtForward < 0 ? 'text-amber-700 dark:text-amber-400' : '',
+      )}
+      {row('Earned this week', formatRupees(account.earned))}
+      {row('Total due', formatRupees(account.due), 'border-t border-slate-200 pt-1 font-semibold dark:border-slate-700')}
+      {row('Paid this week', `− ${formatRupees(account.paid)}`, 'text-green-700 dark:text-green-400')}
+      {row(
+        cf < 0 ? 'Advance with him' : 'Carry to next week',
+        formatRupees(Math.abs(cf)),
+        `rounded-lg px-2 py-1.5 text-base font-bold ${
+          cf > 0
+            ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+            : cf < 0
+              ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+              : 'bg-green-50 text-green-800 dark:bg-green-950/40 dark:text-green-300'
+        }`,
+      )}
+    </ul>
   )
 }

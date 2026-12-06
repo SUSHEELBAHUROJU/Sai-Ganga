@@ -31,6 +31,7 @@ export function PaySalaryModal({
   periodLabel,
   pending,
   advanceLeft,
+  runningAccount = false,
 }: {
   open: boolean
   onClose: () => void
@@ -38,8 +39,14 @@ export function PaySalaryModal({
   /** null → giving an advance. */
   period: Period | null
   periodLabel: string
+  /** What's due now: the period's pending amount, or an operator's total due. */
   pending: number
   advanceLeft: number
+  /**
+   * Operators: paid on a running account. Any amount can be paid — less
+   * carries the rest into next week, more becomes an advance.
+   */
+  runningAccount?: boolean
 }) {
   const record = useRecordSalaryPayments()
   const { showToast } = useToast()
@@ -76,7 +83,7 @@ export function PaySalaryModal({
     if (advPaise > toPaise(advanceLeft)) {
       return showToast(`Only ${formatRupees(advanceLeft)} of advance is left to adjust`, 'error')
     }
-    if (!isAdvance && totalPaise > pendingPaise) {
+    if (!isAdvance && !runningAccount && totalPaise > pendingPaise) {
       return showToast(
         pendingPaise > 0
           ? `That is more than the ${formatRupees(pending)} pending — give the extra as an advance instead`
@@ -115,9 +122,17 @@ export function PaySalaryModal({
       <div className="space-y-4">
         <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm dark:bg-slate-800/60">
           <p className="font-semibold text-slate-900 dark:text-slate-100">{worker.name}</p>
-          <p className="text-slate-500 dark:text-slate-400">{isAdvance ? 'Advance — taken off a later salary' : periodLabel}</p>
+          <p className="text-slate-500 dark:text-slate-400">
+            {isAdvance
+              ? runningAccount
+                ? 'Advance — counts in the week of the date below, taken off what he earns next'
+                : 'Advance — taken off a later salary'
+              : periodLabel}
+          </p>
           {!isAdvance && (
-            <p className="mt-1 font-semibold text-red-600 dark:text-red-400">Pending {formatRupees(pending)}</p>
+            <p className="mt-1 font-semibold text-red-600 dark:text-red-400">
+              {runningAccount ? 'Total due' : 'Pending'} {formatRupees(pending)}
+            </p>
           )}
           {advanceLeft > 0 && (
             <p className="text-xs text-amber-700 dark:text-amber-400">Advance not yet adjusted: {formatRupees(advanceLeft)}</p>
@@ -174,7 +189,17 @@ export function PaySalaryModal({
           </div>
           {!isAdvance && totalPaise > 0 && totalPaise <= pendingPaise && (
             <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              {leftAfter > 0 ? `${formatRupees(leftAfter)} will still be pending` : 'Fully paid after this'}
+              {leftAfter > 0
+                ? runningAccount
+                  ? `${formatRupees(leftAfter)} will be carried to next week`
+                  : `${formatRupees(leftAfter)} will still be pending`
+                : 'Fully paid after this'}
+            </p>
+          )}
+          {!isAdvance && runningAccount && totalPaise > pendingPaise && (
+            <p className="mt-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
+              {formatRupees(fromPaise(totalPaise - pendingPaise))} more than due — it will be an advance, taken off
+              next week’s pay
             </p>
           )}
         </div>

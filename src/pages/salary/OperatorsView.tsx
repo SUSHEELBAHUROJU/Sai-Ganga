@@ -108,7 +108,13 @@ export function OperatorsView() {
                       {r.payment.pending > 0 && (
                         <span className="font-semibold text-red-600 dark:text-red-400">
                           {' '}
-                          · {formatRupees(r.payment.pending)} pending
+                          · {formatRupees(r.payment.pending)} {r.account ? 'to carry' : 'pending'}
+                        </span>
+                      )}
+                      {r.account && r.payment.overpaid > 0 && (
+                        <span className="font-semibold text-amber-700 dark:text-amber-400">
+                          {' '}
+                          · {formatRupees(r.payment.overpaid)} advance with him
                         </span>
                       )}
                     </p>

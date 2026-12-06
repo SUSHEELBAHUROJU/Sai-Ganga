@@ -5,7 +5,6 @@ import { LoadingState } from '../../components/States'
 import { todayISODate } from '../../lib/date'
 import { formatRupees } from '../../lib/format'
 import {
-  advanceOutstanding,
   cashPaidInRange,
   monthKey,
   monthPeriod,
@@ -23,6 +22,7 @@ import {
   buildConsolidatedReport,
   monthLabel,
   summarizeGroup,
+  workerAdvance,
   weekLabel,
   type ConsolidatedGroup,
 } from './salaryData'
@@ -112,7 +112,9 @@ export function SummaryView() {
   // "Expenses": cash that went out in the dates shown — what the Expenses report shows for salaries.
   const cashRange = mode === 'week' ? week : monthPeriod(month)
   const cashOut = data ? cashPaidInRange(data.payments, cashRange, ids) : 0
-  const advances = data ? sumMoney([...ids].map((id) => advanceOutstanding(data.payments, id))) : 0
+  const advances = data
+    ? sumMoney(filteredWorkers.filter((w) => ids.has(w.id)).map((w) => workerAdvance(w, data)))
+    : 0
   const historyWorker = workers?.find((w) => w.id === historyId) ?? null
 
   return (

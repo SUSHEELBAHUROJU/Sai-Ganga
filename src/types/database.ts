@@ -1649,6 +1649,14 @@ export type Database = {
         }
         Relationships: []
       }
+      salary_operator_weekly_earnings: {
+        Row: {
+          amount: number | null
+          week_start: string | null
+          worker_id: string | null
+        }
+        Relationships: []
+      }
       raw_material_stock: {
         Row: {
           current_stock: number | null

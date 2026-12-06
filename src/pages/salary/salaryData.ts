@@ -10,19 +10,27 @@ import {
   periodPayment,
   advanceOutstanding,
   inPeriod,
+  periodDates,
+  weekPeriod,
+  operatorAccount,
+  operatorPeriodPayment,
   sumMoney,
   type AttendanceRow,
   type DailyWagePeriod,
   type EmployeeMonth,
+  type OperatorAccount,
   type OperatorPeriod,
   type Period,
   type PaymentStatus,
   type PeriodPayment,
   type SalaryPayment,
+  type WeeklyEarning,
   type WorkerCategory,
 } from '../../lib/salary'
 import type { OperatorWork, SalaryWorker } from '../../hooks/useSalary'
+import { todayISODate } from '../../lib/date'
 import type {
+  DailyWageRegisterReport,
   SalaryConsolidatedReport,
   SalaryReportPayment,
   SalaryReportPeriod,
@@ -70,7 +78,9 @@ export type WorkerPeriod = {
   daily: DailyWagePeriod | null
   employee: EmployeeMonth | null
   payment: PeriodPayment
-  /** Live payments toward this period. */
+  /** Operators only: the running account for the week. */
+  account: OperatorAccount | null
+  /** Live payments toward this period (for operators: counted in this week). */
   payments: SalaryPayment[]
   /** "1,250 kg" / "5 days" / "1 absent". */
   workText: string
@@ -80,6 +90,8 @@ export type SalaryRangeData = {
   work: OperatorWork
   attendance: AttendanceRow[]
   payments: SalaryPayment[]
+  /** Operators' earnings per week, all time — for what's brought forward. */
+  operatorWeekly: WeeklyEarning[]
 }
 
 /** What one worker earned in one pay period, and what has been paid toward it. */
@@ -92,14 +104,16 @@ export function summarizeWorkerPeriod(worker: SalaryWorker, period: Period, data
       period,
     )
     const extra = op.extraAmount > 0 ? ' + extra' : ''
+    const account = operatorAccount(worker.id, period, op.payable, data.operatorWeekly, data.payments)
     return {
       worker,
       period,
       operator: op,
       daily: null,
       employee: null,
-      payment: periodPayment(op.payable, payments),
-      payments,
+      payment: operatorPeriodPayment(account),
+      account,
+      payments: account.payments,
       workText: op.lines.length || op.extras.length ? `${kgText(op.productionKg)}${extra}` : 'No work',
     }
   }
@@ -112,6 +126,7 @@ export function summarizeWorkerPeriod(worker: SalaryWorker, period: Period, data
       operator: null,
       daily: dw,
       employee: null,
+      account: null,
       payment: periodPayment(dw.payable, payments),
       payments,
       workText: `${dw.present} ${dw.present === 1 ? 'day' : 'days'}`,
@@ -124,6 +139,7 @@ export function summarizeWorkerPeriod(worker: SalaryWorker, period: Period, data
     operator: null,
     daily: null,
     employee: emp,
+    account: null,
     payment: periodPayment(emp.payable, payments),
     payments,
     workText:
@@ -149,20 +165,39 @@ export function workersForPeriods(
     if (w.is_active) return true
     return periods.some((p) => {
       const s = summarizeWorkerPeriod(w, p, data)
-      return s.payment.payable > 0 || s.payment.paid > 0
+      return s.payment.payable > 0 || s.payment.paid > 0 || s.payment.pending > 0 || s.payment.overpaid > 0
     })
   })
 }
 
 /** A worker's figures added up over several periods (e.g. the weeks of a month). */
 export function combinePeriods(rows: WorkerPeriod[]) {
+  // An operator's balance carries from week to week, so what's pending over
+  // several weeks is the last week's balance, not the weeks added together.
+  const last = rows[rows.length - 1]
+  const running = last?.account != null
   return {
     payable: sumMoney(rows.map((r) => r.payment.payable)),
     paid: sumMoney(rows.map((r) => r.payment.paid)),
     fromAdvance: sumMoney(rows.map((r) => r.payment.fromAdvance)),
-    pending: sumMoney(rows.map((r) => r.payment.pending)),
-    overpaid: sumMoney(rows.map((r) => r.payment.overpaid)),
+    pending: running ? last.payment.pending : sumMoney(rows.map((r) => r.payment.pending)),
+    overpaid: running ? last.payment.overpaid : sumMoney(rows.map((r) => r.payment.overpaid)),
   }
+}
+
+/**
+ * Money a worker holds ahead of what he has earned. For an operator it's
+ * his running balance this week when it's below zero; for everyone else,
+ * advances given and not yet adjusted against a salary.
+ */
+export function workerAdvance(worker: SalaryWorker, data: SalaryRangeData): number {
+  if (worker.category !== 'operator') return advanceOutstanding(data.payments, worker.id)
+  const week = weekPeriod(todayISODate())
+  const earned = sumMoney(
+    data.operatorWeekly.filter((e) => e.worker_id === worker.id && e.week_start === week.start).map((e) => e.amount),
+  )
+  const account = operatorAccount(worker.id, week, earned, data.operatorWeekly, data.payments)
+  return Math.max(0, -account.carriedForward)
 }
 
 /* ------------------------------------------------------------------- PDFs */
@@ -185,7 +220,9 @@ function reportPayments(worker: SalaryWorker, periods: Period[], all: SalaryPaym
       note: p.voided_at ? `Voided: ${p.void_reason ?? ''}` : (p.notes ?? ''),
       amount: p.amount,
       voided: p.voided_at !== null,
-      isAdvance: p.kind === 'advance',
+      // On an operator's running account an advance is paid money like any
+      // other, and a from-advance adjustment moves none.
+      notInTotal: worker.category === 'operator' ? p.method === 'advance_adjust' : p.kind === 'advance',
     }))
 }
 
@@ -203,7 +240,8 @@ export function buildWorkerReport(
     name: worker.name,
     periodLabel,
     ...totals,
-    advanceOutstanding: advanceOutstanding(data.payments, worker.id),
+    // An operator's advance is inside his running balance (shown as carried forward).
+    advanceOutstanding: worker.category === 'operator' ? 0 : advanceOutstanding(data.payments, worker.id),
     payments: reportPayments(worker, periods, data.payments),
     periods: rows.map(
       (r): SalaryReportPeriod => ({
@@ -247,6 +285,8 @@ export function buildWorkerReport(
       productionKg: op.productionKg,
       productionAmount: op.productionAmount,
       extraAmount: op.extraAmount,
+      broughtForward: rows[0].account?.broughtForward ?? 0,
+      carriedForward: rows[rows.length - 1].account?.carriedForward ?? 0,
     }
   }
 
@@ -363,8 +403,36 @@ export function buildConsolidatedReport(
     sections,
     cashPaidOut,
     advanceOutstanding: sumMoney(
-      workers.filter((w) => groups.some((g) => g.category === w.category)).map((w) => advanceOutstanding(data.payments, w.id)),
+      workers.filter((w) => groups.some((g) => g.category === w.category)).map((w) => workerAdvance(w, data)),
     ),
     workers: details,
+  }
+}
+
+/** The week's register for every daily wage worker: marks, wage, paid — for the signature sheet. */
+export function buildDailyWageRegister(
+  workers: SalaryWorker[],
+  week: Period,
+  data: SalaryRangeData,
+  periodLabel: string,
+): DailyWageRegisterReport {
+  const people = workersForPeriods(workers, 'daily_wage', [week], data)
+  return {
+    periodLabel,
+    days: periodDates(week),
+    rows: people.map((w) => {
+      const s = summarizeWorkerPeriod(w, week, data)
+      const dw = s.daily!
+      const rates = [...new Set(dw.days.map((d) => d.rate))]
+      return {
+        name: w.name,
+        marks: dw.days.map((d) => (d.status === 'present' ? 'P' : d.status === 'absent' ? 'A' : '')),
+        present: dw.present,
+        rateText: rates.map((r) => r.toLocaleString('en-IN', { maximumFractionDigits: 2 })).join('/'),
+        wage: s.payment.payable,
+        paid: s.payment.paid,
+        pending: s.payment.pending,
+      }
+    }),
   }
 }

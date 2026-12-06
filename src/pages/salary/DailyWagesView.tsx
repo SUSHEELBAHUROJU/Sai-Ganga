@@ -7,7 +7,6 @@ import { todayISODate } from '../../lib/date'
 import { formatRupees } from '../../lib/format'
 import {
   ATTENDANCE_LABEL,
-  cashPaidInRange,
   periodDates,
   rateOn,
   shiftWeek,
@@ -21,7 +20,7 @@ import { useToast } from '../../lib/toast'
 import { PaymentSection } from './PaymentSection'
 import { WorkerFormModal } from './WorkerFormModal'
 import {
-  buildConsolidatedReport,
+  buildDailyWageRegister,
   payPeriodLabel,
   summarizeWorkerPeriod,
   weekLabel,
@@ -247,22 +246,10 @@ export function DailyWagesView() {
               Show removed
             </label>
             <SharePdfButton
-              label="Share All Workers"
-              title={`Daily wages — ${label}`}
+              label="Share Register (2 copies)"
+              title={`Daily wage register — ${label}`}
               build={async () =>
-                (await loadPdf()).generateSalaryConsolidatedBlob(
-                  buildConsolidatedReport(
-                    workers,
-                    [{ category: 'daily_wage', periods: [week] }],
-                    data,
-                    label,
-                    cashPaidInRange(
-                      data.payments,
-                      week,
-                      new Set(workers.filter((w) => w.category === 'daily_wage').map((w) => w.id)),
-                    ),
-                  ),
-                )
+                (await loadPdf()).generateDailyWageRegisterBlob(buildDailyWageRegister(workers, week, data, label))
               }
             />
           </div>
