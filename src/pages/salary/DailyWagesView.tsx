@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, Pencil, Plus, Users } from 'lucide-react'
-import { EmptyState, LoadingState } from '../../../components/States'
-import { Modal } from '../../../components/Modal'
-import { useSetAttendance, salaryErrorMessage, type SalaryWorker } from '../../../hooks/useSalary'
-import { todayISODate } from '../../../lib/date'
-import { formatRupees } from '../../../lib/format'
+import { EmptyState, LoadingState } from '../../components/States'
+import { Modal } from '../../components/Modal'
+import { useSetAttendance, salaryErrorMessage, type SalaryWorker } from '../../hooks/useSalary'
+import { todayISODate } from '../../lib/date'
+import { formatRupees } from '../../lib/format'
 import {
   ATTENDANCE_LABEL,
   cashPaidInRange,
@@ -16,8 +16,8 @@ import {
   weekdayShort,
   type AttendanceStatus,
   type Period,
-} from '../../../lib/salary'
-import { useToast } from '../../../lib/toast'
+} from '../../lib/salary'
+import { useToast } from '../../lib/toast'
 import { PaymentSection } from './PaymentSection'
 import { WorkerFormModal } from './WorkerFormModal'
 import {

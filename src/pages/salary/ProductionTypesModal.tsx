@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { Modal } from '../../../components/Modal'
-import { useProductionTypes, useSaveProductionType, salaryErrorMessage, type ProductionType } from '../../../hooks/useSalary'
-import { useToast } from '../../../lib/toast'
+import { Modal } from '../../components/Modal'
+import { useProductionTypes, useSaveProductionType, salaryErrorMessage, type ProductionType } from '../../hooks/useSalary'
+import { useToast } from '../../lib/toast'
 import { inputClass, labelClass } from './salaryHelpers'
 
 const rateText = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 4 })} / kg`

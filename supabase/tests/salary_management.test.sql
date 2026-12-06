@@ -71,11 +71,10 @@ begin
     '%duplicate key%');
 
   -- ------------------------------------------------------- operator production
-  select id into v_pipes from salary_production_types where name = 'Normal Pipes';
-  perform pg_temp.check(v_pipes is not null, 'Normal Pipes production type is seeded');
-  perform pg_temp.check(
-    exists (select 1 from salary_production_types where name = 'Recycled Pipe Granules'),
-    'Recycled Pipe Granules production type is seeded');
+  -- Its own type, so the test doesn't depend on the seeded names (which can be renamed in the app).
+  insert into salary_production_types (name, default_rate_per_kg) values ('Test Pipes', 2.50) returning id into v_pipes;
+  perform pg_temp.expect_error(
+    $q$insert into salary_production_types (name) values (' test pipes')$q$, '%salary_production_types_name_unique%');
 
   insert into salary_operator_production (worker_id, work_date, production_type_id, quantity_kg, rate_per_kg)
     values (v_op, '2026-11-02', v_pipes, 1000, 2.50) returning amount into v_amount;

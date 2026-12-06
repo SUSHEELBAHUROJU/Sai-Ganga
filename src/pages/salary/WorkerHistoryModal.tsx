@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Ban } from 'lucide-react'
-import { Modal } from '../../../components/Modal'
-import { LoadingState } from '../../../components/States'
-import { useVoidSalaryPayment, salaryErrorMessage, type SalaryWorker } from '../../../hooks/useSalary'
-import { todayISODate } from '../../../lib/date'
-import { formatRupees } from '../../../lib/format'
+import { Modal } from '../../components/Modal'
+import { LoadingState } from '../../components/States'
+import { useVoidSalaryPayment, salaryErrorMessage, type SalaryWorker } from '../../hooks/useSalary'
+import { todayISODate } from '../../lib/date'
+import { formatRupees } from '../../lib/format'
 import {
   METHOD_LABEL,
   advanceOutstanding,
@@ -15,8 +15,8 @@ import {
   weekPeriod,
   type Period,
   type SalaryPayment,
-} from '../../../lib/salary'
-import { useToast } from '../../../lib/toast'
+} from '../../lib/salary'
+import { useToast } from '../../lib/toast'
 import { buildWorkerReport, payPeriodLabel, paymentForLabel, summarizeWorkerPeriod } from './salaryData'
 import { SharePdfButton, StatusBadge } from './shared'
 import { inputClass, loadPdf, useSalaryRange } from './salaryHelpers'

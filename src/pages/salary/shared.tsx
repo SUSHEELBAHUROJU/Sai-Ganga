@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Share2 } from 'lucide-react'
-import { STATUS_LABEL, type PaymentStatus } from '../../../lib/salary'
-import { formatRupees } from '../../../lib/format'
-import { useSharePdf } from '../../stock-check/weekUtils'
+import { STATUS_LABEL, type PaymentStatus } from '../../lib/salary'
+import { formatRupees } from '../../lib/format'
+import { useSharePdf } from '../stock-check/weekUtils'
 
 /** ‹ This week › — steps a week or a month at a time. */
 export function PeriodNav({

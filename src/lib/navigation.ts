@@ -1,4 +1,4 @@
-import { Home, History, Settings, Wallet, Receipt, ClipboardList, type LucideIcon } from 'lucide-react'
+import { Home, History, Settings, Wallet, Receipt, ClipboardList, HandCoins, type LucideIcon } from 'lucide-react'
 import { ACTION_STYLES } from './actionColors'
 
 export type NavItem = {
@@ -37,7 +37,10 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { path: '/ledger', label: 'Ledger', icon: Wallet, badgeClass: 'bg-red-500' },
 ]
 
+// Salary is first under More: attendance and operator production are entered
+// every week, more often than anything else on this menu.
 export const SECONDARY_NAV_ITEMS: NavItem[] = [
+  { path: '/salary', label: 'Salary', icon: HandCoins, badgeClass: 'bg-violet-600' },
   { path: '/records', label: 'Records', icon: History, badgeClass: 'bg-slate-500' },
   { path: '/reports', label: 'Reports', icon: ACTION_STYLES.stock.icon, badgeClass: ACTION_STYLES.stock.solid },
   { path: '/stock-check', label: 'Stock Check', icon: ClipboardList, badgeClass: 'bg-purple-600' },

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { Modal } from '../../../components/Modal'
-import { Chip } from '../../../components/Chip'
-import { LoadingState } from '../../../components/States'
-import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { Modal } from '../../components/Modal'
+import { Chip } from '../../components/Chip'
+import { LoadingState } from '../../components/States'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import {
   useDeleteExtraWage,
   useDeleteProductionLine,
@@ -13,9 +13,9 @@ import {
   useSaveProductionLine,
   salaryErrorMessage,
   type SalaryWorker,
-} from '../../../hooks/useSalary'
-import { todayISODate } from '../../../lib/date'
-import { formatQty, formatRupees } from '../../../lib/format'
+} from '../../hooks/useSalary'
+import { todayISODate } from '../../lib/date'
+import { formatQty, formatRupees } from '../../lib/format'
 import {
   inPeriod,
   lineAmount,
@@ -25,8 +25,8 @@ import {
   type ExtraWage,
   type Period,
   type ProductionLine,
-} from '../../../lib/salary'
-import { useToast } from '../../../lib/toast'
+} from '../../lib/salary'
+import { useToast } from '../../lib/toast'
 import { PaymentSection } from './PaymentSection'
 import { WorkerFormModal } from './WorkerFormModal'
 import { payPeriodLabel, summarizeWorkerPeriod, weekLabel } from './salaryData'

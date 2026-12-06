@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, Search } from 'lucide-react'
-import { Chip } from '../../../components/Chip'
-import { LoadingState } from '../../../components/States'
-import { todayISODate } from '../../../lib/date'
-import { formatRupees } from '../../../lib/format'
+import { Chip } from '../../components/Chip'
+import { LoadingState } from '../../components/States'
+import { todayISODate } from '../../lib/date'
+import { formatRupees } from '../../lib/format'
 import {
   advanceOutstanding,
   cashPaidInRange,
@@ -16,7 +16,7 @@ import {
   weeksStartingInMonth,
   type Period,
   type WorkerCategory,
-} from '../../../lib/salary'
+} from '../../lib/salary'
 import { WorkerHistoryModal } from './WorkerHistoryModal'
 import {
   SECTION_TITLE,

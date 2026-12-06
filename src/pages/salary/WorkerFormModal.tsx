@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { RotateCcw, Trash2, UserMinus } from 'lucide-react'
-import { Modal } from '../../../components/Modal'
-import { Chip } from '../../../components/Chip'
-import { Field } from '../../../components/Field'
-import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { Modal } from '../../components/Modal'
+import { Chip } from '../../components/Chip'
+import { Field } from '../../components/Field'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import {
   useAddSalaryWorker,
   useDeleteSalaryRate,
@@ -12,11 +12,11 @@ import {
   useUpdateSalaryWorker,
   salaryErrorMessage,
   type SalaryWorker,
-} from '../../../hooks/useSalary'
-import { todayISODate } from '../../../lib/date'
-import { formatRupees } from '../../../lib/format'
-import { CATEGORY_LABEL, monthKey, type SalaryMode, type WorkerCategory } from '../../../lib/salary'
-import { useToast } from '../../../lib/toast'
+} from '../../hooks/useSalary'
+import { todayISODate } from '../../lib/date'
+import { formatRupees } from '../../lib/format'
+import { CATEGORY_LABEL, monthKey, type SalaryMode, type WorkerCategory } from '../../lib/salary'
+import { useToast } from '../../lib/toast'
 import { inputClass, labelClass, parseMoneyInput } from './salaryHelpers'
 import { monthLabel } from './salaryData'
 

@@ -3,7 +3,6 @@ import {
   Bell,
   Boxes,
   DatabaseBackup,
-  HandCoins,
   ReceiptIndianRupee,
   Recycle,
   Ruler,
@@ -25,7 +24,6 @@ import { StockSettingsTab } from './settings/StockSettingsTab'
 import { SecurityTab } from './settings/SecurityTab'
 import { BackupTab } from './settings/BackupTab'
 import { BillingSettingsTab } from './settings/BillingSettingsTab'
-import { SalaryTab } from './settings/salary/SalaryTab'
 import { HubGroup, HubSectionHeader, HubTile } from '../components/Hub'
 import { useHubSection } from '../hooks/useHubSection'
 import { usePipeProducts } from '../hooks/usePipeProducts'
@@ -36,7 +34,6 @@ import { useCustomers } from '../hooks/useCustomers'
 import { useSuppliers } from '../hooks/useSuppliers'
 import { useScrapDealers } from '../hooks/useScrapDealers'
 import { useCompanySettings } from '../hooks/useCompanySettings'
-import { useSalaryWorkers } from '../hooks/useSalary'
 import { isPinSet } from '../lib/pin'
 
 type Section = {
@@ -64,14 +61,6 @@ const SECTIONS = {
     icon: Bell,
     iconClass: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
     render: () => <StockSettingsTab />,
-  },
-  salary: {
-    key: 'salary',
-    title: 'Salary & Wages',
-    description: 'Operators, daily wages, employees — attendance and pay',
-    icon: HandCoins,
-    iconClass: 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300',
-    render: () => <SalaryTab />,
   },
   pipe_sizes: {
     key: 'pipe_sizes',
@@ -152,7 +141,6 @@ const SECTION_KEYS = Object.keys(SECTIONS) as SectionKey[]
 
 const GROUPS: { title: string; keys: SectionKey[] }[] = [
   { title: 'My Business', keys: ['billing', 'stock_settings'] },
-  { title: 'Staff', keys: ['salary'] },
   { title: 'Items', keys: ['pipe_sizes', 'raw_materials', 'scrap_types', 'expense_types'] },
   { title: 'Parties', keys: ['customers', 'suppliers', 'scrap_dealers'] },
   { title: 'Backup & Safety', keys: ['backup', 'security'] },
@@ -191,11 +179,9 @@ function SettingsHub({ onOpen }: { onOpen: (key: SectionKey) => void }) {
   const { data: suppliers } = useSuppliers()
   const { data: dealers } = useScrapDealers()
   const { data: company } = useCompanySettings()
-  const { data: salaryWorkers } = useSalaryWorkers()
 
   const meta: Partial<Record<SectionKey, string | null>> = {
     billing: company ? `Next bill ${company.bill_prefix}${String(company.next_bill_number).padStart(4, '0')}` : null,
-    salary: countLabel(salaryWorkers, 'worker', 'workers'),
     pipe_sizes: countLabel(pipes, 'size', 'sizes'),
     raw_materials: countLabel(materials, 'material', 'materials'),
     scrap_types: countLabel(scrapTypes, 'type', 'types'),

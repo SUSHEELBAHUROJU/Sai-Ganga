@@ -20,14 +20,14 @@ import {
   type PeriodPayment,
   type SalaryPayment,
   type WorkerCategory,
-} from '../../../lib/salary'
-import type { OperatorWork, SalaryWorker } from '../../../hooks/useSalary'
+} from '../../lib/salary'
+import type { OperatorWork, SalaryWorker } from '../../hooks/useSalary'
 import type {
   SalaryConsolidatedReport,
   SalaryReportPayment,
   SalaryReportPeriod,
   SalaryWorkerReport,
-} from '../../../lib/pdfGenerator'
+} from '../../lib/pdfGenerator'
 
 /** "4,070.5 kg" — grouped the Indian way, like rupees. */
 const kgText = (kg: number) => `${kg.toLocaleString('en-IN', { maximumFractionDigits: 3 })} kg`

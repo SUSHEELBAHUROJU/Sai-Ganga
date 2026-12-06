@@ -1,11 +1,11 @@
 import { useEffect, useMemo } from 'react'
-import { useOperatorWork, useSalaryAttendance, useSalaryPayments, useSalaryWorkers } from '../../../hooks/useSalary'
+import { useOperatorWork, useSalaryAttendance, useSalaryPayments, useSalaryWorkers } from '../../hooks/useSalary'
 import type { SalaryRangeData } from './salaryData'
 
 // The PDF library is large, so it's fetched in the background once a salary
 // screen opens: by the time Share is tapped it's ready, and the share sheet
 // can open straight away (browsers only allow sharing right after a tap).
-export const loadPdf = () => import('../../../lib/pdfGenerator')
+export const loadPdf = () => import('../../lib/pdfGenerator')
 
 /** Workers, payments and the work records between two dates — what every salary screen needs. */
 export function useSalaryRange(from: string, to: string) {

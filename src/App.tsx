@@ -27,6 +27,7 @@ const StockCheckPage = lazy(() =>
   import('./pages/StockCheckPage').then((m) => ({ default: m.StockCheckPage })),
 )
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })))
+const SalaryPage = lazy(() => import('./pages/SalaryPage').then((m) => ({ default: m.SalaryPage })))
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 )
@@ -76,6 +77,7 @@ function App() {
             <Route path="ledger" element={<LedgerPage />} />
             <Route path="stock-check" element={<StockCheckPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="salary" element={<SalaryPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Routes>
