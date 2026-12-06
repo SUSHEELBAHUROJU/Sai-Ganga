@@ -37,13 +37,14 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { path: '/ledger', label: 'Ledger', icon: Wallet, badgeClass: 'bg-red-500' },
 ]
 
-// Salary is first under More: attendance and operator production are entered
-// every week, more often than anything else on this menu.
+// Under More: Records first, then Salary and Stock Check (entered every
+// week), then the rest. Each has its own colour so they're told apart at a
+// glance — Stock Check keeps the purple its screen already uses.
 export const SECONDARY_NAV_ITEMS: NavItem[] = [
-  { path: '/salary', label: 'Salary', icon: HandCoins, badgeClass: 'bg-violet-600' },
-  { path: '/records', label: 'Records', icon: History, badgeClass: 'bg-slate-500' },
-  { path: '/reports', label: 'Reports', icon: ACTION_STYLES.stock.icon, badgeClass: ACTION_STYLES.stock.solid },
+  { path: '/records', label: 'Records', icon: History, badgeClass: 'bg-indigo-600' },
+  { path: '/salary', label: 'Salary', icon: HandCoins, badgeClass: 'bg-amber-500' },
   { path: '/stock-check', label: 'Stock Check', icon: ClipboardList, badgeClass: 'bg-purple-600' },
+  { path: '/reports', label: 'Reports', icon: ACTION_STYLES.stock.icon, badgeClass: 'bg-teal-600' },
   { path: '/expenses', label: 'Expenses', icon: Receipt, badgeClass: 'bg-rose-500' },
   { path: '/settings', label: 'Settings', icon: Settings, badgeClass: 'bg-slate-500' },
 ]
