@@ -2406,7 +2406,7 @@ const SALARY_TITLE: Record<SalaryWorkerReport['kind'], string> = {
 
 const SALARY_PARTY: Record<SalaryWorkerReport['kind'], string> = {
   operator: 'Operator',
-  daily_wage: 'Daily wage worker',
+  daily_wage: 'Daily wage employee',
   employee: 'Employee',
 }
 
@@ -2657,7 +2657,7 @@ function drawSalaryWorker(doc: jsPDF, startY: number, r: SalaryWorkerReport): nu
 }
 
 /** The two copies of a wage slip or register: one kept, one given to the workers. */
-const WAGE_COPIES = ['Office copy', 'Worker copy'] as const
+const WAGE_COPIES = ['Office copy', 'Employee copy'] as const
 
 /*
  * Daily wage is paid in cash on the Saturday, so its slip and register are
@@ -2723,7 +2723,7 @@ function drawReceivedSignature(doc: jsPDF, y: number, name: string, amount: numb
   doc.line(PAGE_W - REPORT_MARGIN - 70, y + 17, PAGE_W - REPORT_MARGIN - 3, y + 17)
   doc.setFontSize(7.5)
   doc.setTextColor(...MUTED_TEXT)
-  doc.text('Worker signature', REPORT_MARGIN + 3, y + 20.5)
+  doc.text('Employee signature', REPORT_MARGIN + 3, y + 20.5)
   doc.text('Paid by (signature)', PAGE_W - REPORT_MARGIN - 70, y + 20.5)
   return y + 22
 }
@@ -2737,7 +2737,7 @@ function drawDailyWageSlipCopy(doc: jsPDF, top: number, r: DailyWageSalaryReport
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(7.4)
   doc.setTextColor(...MUTED_TEXT)
-  doc.text('WORKER', x0, y + 2)
+  doc.text('EMPLOYEE', x0, y + 2)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(12)
   doc.setTextColor(...DARK_TEXT)
@@ -3056,9 +3056,9 @@ function drawRegisterSignOff(doc: jsPDF, y: number) {
 /** "P = present · A = absent · 4 workers · Total received Rs. 7,600". */
 function registerLegend(report: DailyWageRegisterReport): string {
   const n = report.rows.length
-  return `P = present, A = absent. ${n} ${n === 1 ? 'worker' : 'workers'} - total received ${rs(
+  return `P = present, A = absent. ${n} ${n === 1 ? 'employee' : 'employees'} - total received ${rs(
     sumOf(report.rows.map((r) => r.received)),
-  )}. Each worker signs on receiving the amount.`
+  )}. Each employee signs on receiving the amount.`
 }
 
 /**
