@@ -118,6 +118,16 @@ begin
     format($q$insert into salary_payments (worker_id, paid_on, amount, kind, method, period_start, period_end)
                values (%L, '2026-11-09', 100, 'salary', 'cash', '2026-11-03', '2026-11-09')$q$, v_op),
     '%Monday%Sunday week%');
+  -- Daily wage weeks run Sunday–Saturday (paid on the Saturday).
+  perform pg_temp.expect_error(
+    format($q$insert into salary_payments (worker_id, paid_on, amount, kind, method, period_start, period_end)
+               values (%L, '2026-11-07', 100, 'salary', 'cash', '2026-11-02', '2026-11-08')$q$, v_dw),
+    '%Sunday%Saturday week%');
+  insert into salary_payments (worker_id, paid_on, amount, kind, method, period_start, period_end)
+    values (v_dw, '2026-11-07', 500, 'salary', 'cash', '2026-11-01', '2026-11-07');
+  perform pg_temp.check(exists (select 1 from expenses e join salary_payments p on p.id = e.salary_payment_id
+      where p.worker_id = v_dw and e.period_start = '2026-11-01' and e.period_end = '2026-11-07'),
+    'a daily wage payment books its Sunday–Saturday week');
   perform pg_temp.expect_error(
     format($q$insert into salary_payments (worker_id, paid_on, amount, kind, method, period_start, period_end)
                values (%L, '2026-11-30', 100, 'salary', 'cash', '2026-11-01', '2026-11-29')$q$, v_emp),

@@ -2572,11 +2572,10 @@ function drawSalaryWorker(doc: jsPDF, startY: number, r: SalaryWorkerReport): nu
   } else if (r.kind === 'daily_wage') {
     y = drawKeyFigures(doc, y, [
       { label: 'Days present', value: String(r.present), note: `${r.absent} absent${r.unmarked ? ` · ${r.unmarked} not marked` : ''}` },
-      { label: 'Total salary', value: rs(r.payable) },
-      { label: 'Paid', value: rs(r.paid), tone: 'green' },
-      { label: 'Pending', value: rs(r.pending), tone: r.pending > 0 ? 'red' : 'gray' },
+      { label: 'Wage', value: rs(r.payable) },
+      { label: 'Received', value: rs(r.paid), tone: 'green' },
     ])
-    y = drawSectionTitle(doc, y, 'Attendance (Monday to Sunday)')
+    y = drawSectionTitle(doc, y, 'Attendance (Sunday to Saturday)')
     y = drawReportTable(
       doc,
       y,
@@ -2592,7 +2591,8 @@ function drawSalaryWorker(doc: jsPDF, startY: number, r: SalaryWorkerReport): nu
       ['', '', `${r.present} PRESENT · ${r.absent} ABSENT`, '', money(r.payable)],
     )
     if (r.periods.length > 1) y = drawSalaryPeriods(doc, y, r.periods)
-    y = drawSalarySummary(doc, y, r, [{ label: `${r.present} days present`, value: r.payable }])
+    // Paid in cash on the Saturday: the payments below are what was received.
+    return drawSalaryPayments(doc, y, r.payments, 'RECEIVED')
   } else {
     y = drawKeyFigures(doc, y, [
       { label: 'Monthly salary', value: rs(r.monthlySalary), tone: 'gray' },
@@ -2659,18 +2659,65 @@ function drawSalaryWorker(doc: jsPDF, startY: number, r: SalaryWorkerReport): nu
 /** The two copies of a wage slip or register: one kept, one given to the workers. */
 const WAGE_COPIES = ['Office copy', 'Worker copy'] as const
 
-/** "Received Rs. X" with a line to sign on, under a daily wage slip. */
+/*
+ * Daily wage is paid in cash on the Saturday, so its slip and register are
+ * receipts: they show what each worker received — no pending or due — and
+ * both copies share one A4 sheet, top and bottom, with a cut line between
+ * (the same halves as the bill).
+ */
+const WAGE_COPY_TOPS = [MARGIN_Y, MARGIN_Y + COPY_H + CUT_GUTTER] as const
+
+/** What a daily wage worker is handed: the payment recorded, or the week's wage when none is recorded yet. */
+const wageReceived = (paid: number, wage: number) => (paid > 0 ? paid : wage)
+
+/** Compact header for one half-page copy: logo left; title, week and which copy right. */
+function drawWageCopyHeader(doc: jsPDF, top: number, title: string, periodLabel: string, copy: string): number {
+  const logoH = drawLogo(doc, REPORT_MARGIN, top, 44)
+  const right = PAGE_W - REPORT_MARGIN
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(12)
+  doc.setTextColor(...NAVY)
+  doc.text(title.toUpperCase(), right, top + 4.5, { align: 'right' })
+  doc.setFillColor(...RED)
+  doc.rect(right - 24, top + 6.1, 24, 0.8, 'F')
+  doc.setFontSize(8.6)
+  doc.setTextColor(...DARK_TEXT)
+  doc.text(periodLabel, right, top + 10.6, { align: 'right' })
+  doc.setFontSize(7.4)
+  doc.setTextColor(...MUTED_TEXT)
+  doc.text(copy.toUpperCase(), right, top + 14.4, { align: 'right' })
+  const ruleY = Math.max(top + logoH, top + 15.5) + 1
+  doc.setFillColor(...NAVY)
+  doc.rect(REPORT_MARGIN, ruleY, REPORT_W, 0.8, 'F')
+  doc.setFillColor(...RED)
+  doc.rect(REPORT_MARGIN, ruleY + 0.8, REPORT_W, 0.4, 'F')
+  return ruleY + 5
+}
+
+/** Dashed "cut here" line in the gutter between the two copies. */
+function drawCutLine(doc: jsPDF) {
+  const cutY = MARGIN_Y + COPY_H + CUT_GUTTER / 2
+  doc.setDrawColor(...BORDER_GRAY)
+  doc.setLineWidth(0.3)
+  doc.setLineDashPattern([1.6, 1.6], 0)
+  doc.line(MARGIN_X, cutY, PAGE_W - MARGIN_X, cutY)
+  doc.setLineDashPattern([], 0)
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(6)
+  doc.setTextColor(...MUTED_TEXT)
+  doc.text('cut here', PAGE_W / 2, cutY - 1.2, { align: 'center' })
+}
+
+/** "Received Rs. X" with a line to sign on. */
 function drawReceivedSignature(doc: jsPDF, y: number, name: string, amount: number): number {
-  y = ensureSpace(doc, y + 6, 26)
   doc.setDrawColor(...BORDER_GRAY)
   doc.setLineWidth(0.3)
   doc.rect(REPORT_MARGIN, y, REPORT_W, 22, 'S')
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8.6)
   doc.setTextColor(...DARK_TEXT)
-  // Printed before paying, the amount is left for the worker to fill in.
   const amountText = amount > 0 ? `Rs. ${money(amount)}` : 'Rs. ______________'
-  doc.text(`I, ${name}, have received ${amountText} for the period above.`, REPORT_MARGIN + 3, y + 6)
+  doc.text(`I, ${name}, have received ${amountText} for the week above.`, REPORT_MARGIN + 3, y + 6)
   doc.setDrawColor(...DARK_TEXT)
   doc.line(REPORT_MARGIN + 3, y + 17, REPORT_MARGIN + 70, y + 17)
   doc.line(PAGE_W - REPORT_MARGIN - 70, y + 17, PAGE_W - REPORT_MARGIN - 3, y + 17)
@@ -2681,17 +2728,85 @@ function drawReceivedSignature(doc: jsPDF, y: number, name: string, amount: numb
   return y + 22
 }
 
+/** One copy of a daily wage slip: the worker, the week day by day, and the amount received. */
+function drawDailyWageSlipCopy(doc: jsPDF, top: number, r: DailyWageSalaryReport, copy: string) {
+  let y = drawWageCopyHeader(doc, top, 'Daily Wage Slip', r.periodLabel, copy)
+  const x0 = REPORT_MARGIN
+
+  // Who
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(7.4)
+  doc.setTextColor(...MUTED_TEXT)
+  doc.text('WORKER', x0, y + 2)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(12)
+  doc.setTextColor(...DARK_TEXT)
+  doc.text(fitToWidth(doc, r.name, 120), x0, y + 8)
+  const rates = [...new Set(r.days.map((d) => d.rate))]
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.6)
+  doc.setTextColor(...MUTED_TEXT)
+  doc.text(`Daily wage Rs. ${rates.map((x) => money(x)).join(' / ')}`, PAGE_W - REPORT_MARGIN, y + 8, { align: 'right' })
+  y += 13
+
+  // The week, one column per day.
+  const cellW = REPORT_W / r.days.length
+  doc.setFillColor(...NAVY)
+  doc.rect(x0, y, REPORT_W, 6.5, 'F')
+  r.days.forEach((d, i) => {
+    const cx = x0 + i * cellW + cellW / 2
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(7.6)
+    doc.setTextColor(255, 255, 255)
+    doc.text(`${weekdayOf(d.date).toUpperCase()} ${Number(d.date.slice(8))}`, cx, y + 4.4, { align: 'center' })
+    doc.setFontSize(8.4)
+    doc.setTextColor(...(d.status === 'Present' ? GREEN : d.status === 'Absent' ? RED : MUTED_TEXT))
+    doc.text(d.status === 'Not marked' ? '-' : d.status, cx, y + 11.6, { align: 'center' })
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8)
+    doc.setTextColor(...DARK_TEXT)
+    doc.text(d.wage > 0 ? money(d.wage) : '-', cx, y + 17.6, { align: 'center' })
+  })
+  doc.setDrawColor(...BORDER_GRAY)
+  doc.setLineWidth(0.2)
+  doc.rect(x0, y, REPORT_W, 20.5, 'S')
+  for (let i = 1; i < r.days.length; i++) doc.line(x0 + i * cellW, y, x0 + i * cellW, y + 20.5)
+  doc.line(x0, y + 14, x0 + REPORT_W, y + 14)
+  y += 24
+
+  // The amount received.
+  const received = wageReceived(r.paid, r.payable)
+  doc.setFillColor(...BAND_BG)
+  doc.rect(x0, y, REPORT_W, 13, 'F')
+  doc.setFillColor(...GREEN)
+  doc.rect(x0, y, 1.4, 13, 'F')
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.6)
+  doc.setTextColor(...DARK_TEXT)
+  doc.text(
+    `${r.present} ${r.present === 1 ? 'day' : 'days'} present${rates.length === 1 ? ` x Rs. ${money(rates[0])}` : ''}`,
+    x0 + 4,
+    y + 8,
+  )
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(7.4)
+  doc.setTextColor(...MUTED_TEXT)
+  doc.text('AMOUNT RECEIVED', PAGE_W - REPORT_MARGIN - 48, y + 8, { align: 'right' })
+  doc.setFontSize(13)
+  doc.setTextColor(...GREEN)
+  doc.text(rs(received), PAGE_W - REPORT_MARGIN - 3, y + 8.6, { align: 'right' })
+  y += 17
+
+  drawReceivedSignature(doc, y, r.name, received)
+}
+
 export function generateSalaryWorkerDoc(r: SalaryWorkerReport): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   if (r.kind === 'daily_wage') {
-    // Two copies, each signed when the wage is handed over.
-    WAGE_COPIES.forEach((copy, i) => {
-      if (i > 0) doc.addPage()
-      let y = drawReportHeader(doc, SALARY_TITLE[r.kind], `${r.periodLabel} · ${copy}`)
-      y = drawSalaryWorker(doc, y, r)
-      drawReceivedSignature(doc, y, r.name, r.paid)
-    })
-    return finishReport(doc)
+    // Both copies on one sheet; each is signed when the wage is handed over.
+    WAGE_COPIES.forEach((copy, i) => drawDailyWageSlipCopy(doc, WAGE_COPY_TOPS[i], r, copy))
+    drawCutLine(doc)
+    return doc
   }
   const y = drawReportHeader(doc, SALARY_TITLE[r.kind], r.periodLabel)
   drawSalaryWorker(doc, y, r)
@@ -2787,7 +2902,7 @@ export function generateSalaryConsolidatedBlob(report: SalaryConsolidatedReport)
 
 export type DailyWageRegisterReport = {
   periodLabel: string
-  /** The seven dates, Monday first. */
+  /** The seven dates, Sunday first. */
   days: string[]
   rows: {
     name: string
@@ -2796,29 +2911,39 @@ export type DailyWageRegisterReport = {
     present: number
     /** "500" — or "500/550" when the rate changed during the week. */
     rateText: string
-    wage: number
-    paid: number
-    pending: number
+    /** Paid in cash on the Saturday: the payment recorded, else the week's wage. */
+    received: number
   }[]
 }
 
-const REG_ROW_H = 11
-const REG_HEAD_H = 10
+const REG_HEAD_H = 9
+const REG_TOTAL_H = 7
+/** Room under the table for the Prepared by / Approved by lines (line 9 mm down, label under it). */
+const REG_SIGN_H = 14
 /** x offsets from the margin; widths add up to the 186 mm page width. */
 const REG = {
   sno: 0,
   name: 7,
-  day0: 41,
+  day0: 47,
   dayW: 7,
-  days: 90,
-  rate: 101,
-  wage: 118,
-  paid: 137,
-  sign: 155,
+  days: 96,
+  rate: 107,
+  amount: 124,
+  sign: 148,
   end: 186,
 } as const
 
-function drawRegisterTable(doc: jsPDF, startY: number, report: DailyWageRegisterReport): number {
+/**
+ * The register grid. `paginate` lets a long list run onto more pages (with
+ * the header repeated); a half-page copy is sized beforehand so it fits.
+ */
+function drawRegisterTable(
+  doc: jsPDF,
+  startY: number,
+  report: DailyWageRegisterReport,
+  rowH: number,
+  paginate: boolean,
+): number {
   let y = startY
   const x0 = REPORT_MARGIN
   const vlines = [
@@ -2826,8 +2951,7 @@ function drawRegisterTable(doc: jsPDF, startY: number, report: DailyWageRegister
     ...report.days.map((_, i) => REG.day0 + i * REG.dayW),
     REG.days,
     REG.rate,
-    REG.wage,
-    REG.paid,
+    REG.amount,
     REG.sign,
   ]
   const grid = (top: number, h: number) => {
@@ -2843,35 +2967,37 @@ function drawRegisterTable(doc: jsPDF, startY: number, report: DailyWageRegister
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(7.2)
     doc.setTextColor(255, 255, 255)
-    doc.text('#', x0 + 3.5, y + 6.2, { align: 'center' })
-    doc.text('NAME', x0 + REG.name + 1.5, y + 6.2)
+    const one = y + 5.8
+    const l1 = y + 3.9
+    const l2 = y + 7.6
+    doc.text('#', x0 + 3.5, one, { align: 'center' })
+    doc.text('NAME', x0 + REG.name + 1.5, one)
     report.days.forEach((d, i) => {
       const cx = x0 + REG.day0 + i * REG.dayW + REG.dayW / 2
-      doc.text(weekdayOf(d).slice(0, 2).toUpperCase(), cx, y + 4.3, { align: 'center' })
-      doc.text(String(Number(d.slice(8))), cx, y + 8, { align: 'center' })
+      doc.text(weekdayOf(d).slice(0, 2).toUpperCase(), cx, l1, { align: 'center' })
+      doc.text(String(Number(d.slice(8))), cx, l2, { align: 'center' })
     })
-    doc.text('DAYS', x0 + (REG.days + REG.rate) / 2, y + 6.2, { align: 'center' })
-    doc.text('RATE', x0 + REG.wage - 1.5, y + 6.2, { align: 'right' })
-    doc.text('WAGE', x0 + REG.paid - 1.5, y + 6.2, { align: 'right' })
-    doc.text('PAID', x0 + REG.sign - 1.5, y + 6.2, { align: 'right' })
-    doc.text('RECEIVED', x0 + (REG.sign + REG.end) / 2, y + 4.3, { align: 'center' })
-    doc.text('SIGNATURE', x0 + (REG.sign + REG.end) / 2, y + 8, { align: 'center' })
+    doc.text('DAYS', x0 + (REG.days + REG.rate) / 2, one, { align: 'center' })
+    doc.text('RATE', x0 + REG.amount - 1.5, one, { align: 'right' })
+    doc.text('AMOUNT', x0 + REG.sign - 1.5, l1, { align: 'right' })
+    doc.text('RECEIVED', x0 + REG.sign - 1.5, l2, { align: 'right' })
+    doc.text('SIGNATURE', x0 + (REG.sign + REG.end) / 2, one, { align: 'center' })
     y += REG_HEAD_H
   }
 
-  y = ensureSpace(doc, y, REG_HEAD_H + REG_ROW_H * 2)
+  if (paginate) y = ensureSpace(doc, y, REG_HEAD_H + rowH * 2)
   drawHeader()
 
   report.rows.forEach((r, i) => {
-    if (y + REG_ROW_H > REPORT_BOTTOM) {
+    if (paginate && y + rowH > REPORT_BOTTOM) {
       y = newReportPage(doc)
       drawHeader()
     }
     if (i % 2 === 1) {
       doc.setFillColor(...ROW_ALT_BG)
-      doc.rect(x0, y, REG.sign, REG_ROW_H, 'F')
+      doc.rect(x0, y, REG.sign, rowH, 'F')
     }
-    const mid = y + REG_ROW_H / 2 + 1.2
+    const mid = y + rowH / 2 + 1.2
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(8.2)
     doc.setTextColor(...DARK_TEXT)
@@ -2886,80 +3012,89 @@ function drawRegisterTable(doc: jsPDF, startY: number, report: DailyWageRegister
     doc.setTextColor(...DARK_TEXT)
     doc.text(String(r.present), x0 + (REG.days + REG.rate) / 2, mid, { align: 'center' })
     doc.setFont('helvetica', 'normal')
-    doc.text(fitToWidth(doc, r.rateText, REG.wage - REG.rate - 3), x0 + REG.wage - 1.5, mid, { align: 'right' })
+    doc.text(fitToWidth(doc, r.rateText, REG.amount - REG.rate - 3), x0 + REG.amount - 1.5, mid, { align: 'right' })
     doc.setFont('helvetica', 'bold')
-    doc.text(money(r.wage), x0 + REG.paid - 1.5, mid, { align: 'right' })
-    doc.setTextColor(...GREEN)
-    doc.text(r.paid > 0 ? money(r.paid) : '', x0 + REG.sign - 1.5, mid, { align: 'right' })
-    if (r.pending > 0) {
-      doc.setFont('helvetica', 'normal')
-      doc.setFontSize(6.4)
-      doc.setTextColor(...RED)
-      doc.text(`due ${money(r.pending)}`, x0 + REG.sign - 1.5, y + REG_ROW_H - 1.2, { align: 'right' })
-    }
-    grid(y, REG_ROW_H)
-    y += REG_ROW_H
+    doc.text(r.received > 0 ? money(r.received) : '-', x0 + REG.sign - 1.5, mid, { align: 'right' })
+    grid(y, rowH)
+    y += rowH
   })
 
   // Totals
-  if (y + 8 > REPORT_BOTTOM) {
+  if (paginate && y + REG_TOTAL_H > REPORT_BOTTOM) {
     y = newReportPage(doc)
     drawHeader()
   }
   doc.setFillColor(...BAND_BG)
-  doc.rect(x0, y, REPORT_W, 8, 'F')
+  doc.rect(x0, y, REPORT_W, REG_TOTAL_H, 'F')
   doc.setDrawColor(...NAVY)
   doc.setLineWidth(0.4)
   doc.line(x0, y, x0 + REPORT_W, y)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(8.2)
   doc.setTextColor(...NAVY)
-  const total = (f: (r: DailyWageRegisterReport['rows'][number]) => number) => sumOf(report.rows.map(f))
-  doc.text('TOTAL', x0 + REG.name + 1.5, y + 5.3)
-  doc.text(String(report.rows.reduce((n, r) => n + r.present, 0)), x0 + (REG.days + REG.rate) / 2, y + 5.3, {
+  doc.text('TOTAL', x0 + REG.name + 1.5, y + 4.8)
+  doc.text(String(report.rows.reduce((n, r) => n + r.present, 0)), x0 + (REG.days + REG.rate) / 2, y + 4.8, {
     align: 'center',
   })
-  doc.text(money(total((r) => r.wage)), x0 + REG.paid - 1.5, y + 5.3, { align: 'right' })
-  doc.text(money(total((r) => r.paid)), x0 + REG.sign - 1.5, y + 5.3, { align: 'right' })
-  return y + 8
+  doc.text(money(sumOf(report.rows.map((r) => r.received))), x0 + REG.sign - 1.5, y + 4.8, { align: 'right' })
+  return y + REG_TOTAL_H
+}
+
+/** Prepared by / Approved by lines under the register. */
+function drawRegisterSignOff(doc: jsPDF, y: number) {
+  doc.setDrawColor(...DARK_TEXT)
+  doc.setLineWidth(0.3)
+  doc.line(REPORT_MARGIN, y, REPORT_MARGIN + 60, y)
+  doc.line(PAGE_W - REPORT_MARGIN - 60, y, PAGE_W - REPORT_MARGIN, y)
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(7.5)
+  doc.setTextColor(...MUTED_TEXT)
+  doc.text('Prepared by', REPORT_MARGIN, y + 4)
+  doc.text('Approved by', PAGE_W - REPORT_MARGIN - 60, y + 4)
+}
+
+/** "P = present · A = absent · 4 workers · Total received Rs. 7,600". */
+function registerLegend(report: DailyWageRegisterReport): string {
+  const n = report.rows.length
+  return `P = present, A = absent. ${n} ${n === 1 ? 'worker' : 'workers'} - total received ${rs(
+    sumOf(report.rows.map((r) => r.received)),
+  )}. Each worker signs on receiving the amount.`
 }
 
 /**
- * The week's daily wage register: every worker's Monday–Sunday attendance,
- * wage and what was paid, with a box for each to sign on receiving it.
- * Two copies — one for the office file, one for the workers.
+ * The week's daily wage register: every worker's Sunday–Saturday attendance
+ * and the amount received, with a box for each to sign. Two copies — one for
+ * the office file, one for the workers — on one sheet when the list fits in
+ * half a page; otherwise each copy on its own pages.
  */
 export function generateDailyWageRegisterDoc(report: DailyWageRegisterReport): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-  const wage = sumOf(report.rows.map((r) => r.wage))
-  const paid = sumOf(report.rows.map((r) => r.paid))
-  const pending = sumOf(report.rows.map((r) => r.pending))
 
+  // Half a sheet minus the header, legend, table header, total, sign-off and
+  // a little air above the cut line.
+  const fixed = 22 + 8 + REG_HEAD_H + REG_TOTAL_H + REG_SIGN_H + 4
+  const rowH = Math.min(9, (COPY_H - fixed) / Math.max(1, report.rows.length))
+
+  if (rowH >= 6.5) {
+    WAGE_COPIES.forEach((copy, i) => {
+      let y = drawWageCopyHeader(doc, WAGE_COPY_TOPS[i], 'Daily Wage Register', report.periodLabel, copy)
+      y = drawNote(doc, y, registerLegend(report))
+      y = drawRegisterTable(doc, y + 1, report, rowH, false)
+      drawRegisterSignOff(doc, y + 9)
+    })
+    drawCutLine(doc)
+    return doc
+  }
+
+  // Too many workers for half a page: each copy on its own page(s).
   WAGE_COPIES.forEach((copy, i) => {
     if (i > 0) doc.addPage()
     let y = drawReportHeader(doc, 'Daily Wage Register', `${report.periodLabel} · ${copy}`)
-    y = drawKeyFigures(doc, y, [
-      { label: 'Workers', value: String(report.rows.length), tone: 'gray' },
-      { label: 'Total wages', value: rs(wage) },
-      { label: 'Paid', value: rs(paid), tone: 'green' },
-      { label: 'Pending', value: rs(pending), tone: pending > 0 ? 'red' : 'gray' },
-    ])
-    y = drawNote(doc, y, 'P = present, A = absent, blank = not marked. Wage = days present x daily wage. Each worker signs on receiving the amount in PAID.')
-    y = drawRegisterTable(doc, y + 2, report)
-
-    // Who prepared and approved the register.
+    y = drawNote(doc, y, registerLegend(report))
+    y = drawRegisterTable(doc, y + 2, report, 11, true)
     y = ensureSpace(doc, y + 16, 12)
-    doc.setDrawColor(...DARK_TEXT)
-    doc.setLineWidth(0.3)
-    doc.line(REPORT_MARGIN, y, REPORT_MARGIN + 60, y)
-    doc.line(PAGE_W - REPORT_MARGIN - 60, y, PAGE_W - REPORT_MARGIN, y)
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
-    doc.setTextColor(...MUTED_TEXT)
-    doc.text('Prepared by', REPORT_MARGIN, y + 4)
-    doc.text('Approved by', PAGE_W - REPORT_MARGIN - 60, y + 4)
+    drawRegisterSignOff(doc, y)
   })
-
   return finishReport(doc)
 }
 

@@ -24,7 +24,7 @@ export function SalaryWorkerPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { data: workers, isLoading } = useSalaryWorkers()
-  const { week, setWeek, month, setMonth } = useSalaryParams()
+  const { week, setWeek, wageWeek, setWageWeek, month, setMonth } = useSalaryParams()
   const [editOpen, setEditOpen] = useState(false)
 
   const worker = workers?.find((w) => w.id === workerId) ?? null
@@ -91,13 +91,15 @@ export function SalaryWorkerPage() {
 
       {worker.category === 'employee' ? (
         <MonthNav month={month} onChange={setMonth} />
+      ) : worker.category === 'daily_wage' ? (
+        <WeekNav week={wageWeek} onChange={setWageWeek} category="daily_wage" />
       ) : (
         <WeekNav week={week} onChange={setWeek} />
       )}
 
       {/* Keyed by period: a half-filled entry for one week never carries into another. */}
       {worker.category === 'operator' && <OperatorDetail key={week.start} worker={worker} week={week} />}
-      {worker.category === 'daily_wage' && <DailyWageDetail key={week.start} worker={worker} week={week} />}
+      {worker.category === 'daily_wage' && <DailyWageDetail key={wageWeek.start} worker={worker} week={wageWeek} />}
       {worker.category === 'employee' && <EmployeeDetail key={month} worker={worker} month={month} />}
 
       {editOpen && (

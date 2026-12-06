@@ -8,7 +8,7 @@ import { formatRupees } from '../../lib/format'
 import { inPeriod, periodDates, sumMoney, weekdayShort, type AttendanceStatus, type Period } from '../../lib/salary'
 import { useToast } from '../../lib/toast'
 import { WorkerFormModal } from './WorkerFormModal'
-import { buildDailyWageRegister, dayShort, summarizeWorkerPeriod, weekLabel, workersForPeriods } from './salaryData'
+import { buildDailyWageRegister, dayShort, summarizeWorkerPeriod, wageWeekLabel, workersForPeriods } from './salaryData'
 import {
   ListHeader,
   PresentAbsentButtons,
@@ -42,7 +42,7 @@ export function DailyWagesView({ week, onWeekChange }: { week: Period; onWeekCha
   const setAttendance = useSetAttendance()
   const { showToast } = useToast()
 
-  // Today when looking at this week, else Monday — unless a day was picked in this week.
+  // Today when looking at this week, else its Sunday — unless a day was picked in this week.
   const day = pickedDay && inPeriod(pickedDay, week) ? pickedDay : inPeriod(today, week) ? today : week.start
   const days = periodDates(week)
 
@@ -82,11 +82,11 @@ export function DailyWagesView({ week, onWeekChange }: { week: Period; onWeekCha
 
   const markedOnDay = rows.filter((r) => marks.has(`${r.worker.id}:${day}`)).length
   const presentOnDay = rows.filter((r) => marks.get(`${r.worker.id}:${day}`) === 'present').length
-  const label = `Week ${weekLabel(week)}`
+  const label = `Week ${wageWeekLabel(week, true)}`
 
   return (
     <div className="space-y-4">
-      <WeekNav week={week} onChange={onWeekChange} />
+      <WeekNav week={week} onChange={onWeekChange} category="daily_wage" />
 
       {isLoading || !data || !workers ? (
         <LoadingState />
@@ -105,6 +105,7 @@ export function DailyWagesView({ week, onWeekChange }: { week: Period; onWeekCha
             toPay={sumMoney(rows.map((r) => r.payment.pending))}
             earned={sumMoney(rows.map((r) => r.payment.payable))}
             paid={sumMoney(rows.map((r) => r.payment.paid))}
+            extra={`Pay day: ${new Date(`${week.end}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}`}
           />
 
           {/* Day strip: which day the Present / Absent buttons below are for. */}

@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { Check, ChevronLeft, ChevronRight, RotateCcw, Share2, X } from 'lucide-react'
 import { todayISODate } from '../../lib/date'
-import { STATUS_LABEL, monthKey, shiftMonth, shiftWeek, weekPeriod, type AttendanceStatus, type PaymentStatus, type Period } from '../../lib/salary'
+import { STATUS_LABEL, monthKey, payWeekFor, shiftMonth, shiftWeek, type AttendanceStatus, type PaymentStatus, type Period } from '../../lib/salary'
 import { formatRupees } from '../../lib/format'
 import { useSharePdf } from '../stock-check/weekUtils'
-import { monthLabel, weekLabel, type WorkerPeriod } from './salaryData'
+import { monthLabel, wageWeekLabel, weekLabel, type WorkerPeriod } from './salaryData'
 
 /* ------------------------------------------------------------ period nav */
 
@@ -53,12 +53,23 @@ function PeriodNav({
   )
 }
 
-/** Monday–Sunday weeks; can't step past the current one. */
-export function WeekNav({ week, onChange }: { week: Period; onChange: (p: Period) => void }) {
-  const thisWeek = weekPeriod(todayISODate())
+/**
+ * A pay week — Monday–Sunday for operators, Sunday–Saturday for daily wage —
+ * one step at a time; can't step past the current one.
+ */
+export function WeekNav({
+  week,
+  onChange,
+  category = 'operator',
+}: {
+  week: Period
+  onChange: (p: Period) => void
+  category?: 'operator' | 'daily_wage'
+}) {
+  const thisWeek = payWeekFor(category, todayISODate())
   return (
     <PeriodNav
-      label={weekLabel(week)}
+      label={category === 'daily_wage' ? wageWeekLabel(week) : weekLabel(week)}
       current={week.start >= thisWeek.start}
       currentLabel="This week"
       onPrev={() => onChange(shiftWeek(week, -1))}

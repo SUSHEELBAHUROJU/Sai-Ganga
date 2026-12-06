@@ -19,7 +19,7 @@ const TABS: { value: SalaryTab; label: string; icon: LucideIcon; tone: string }[
  * where it opens next time.
  */
 export function SalaryPage() {
-  const { tab, setTab, week, setWeek, month, setMonth, by, setBy } = useSalaryParams()
+  const { tab, setTab, week, setWeek, wageWeek, setWageWeek, month, setMonth, by, setBy } = useSalaryParams()
   return (
     <div className="space-y-4 pb-4">
       <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Salary &amp; Wages</h2>
@@ -47,7 +47,7 @@ export function SalaryPage() {
       </nav>
 
       {tab === 'operators' && <OperatorsView week={week} onWeekChange={setWeek} />}
-      {tab === 'daily' && <DailyWagesView week={week} onWeekChange={setWeek} />}
+      {tab === 'daily' && <DailyWagesView week={wageWeek} onWeekChange={setWageWeek} />}
       {tab === 'monthly' && <EmployeesView month={month} onMonthChange={setMonth} />}
       {tab === 'summary' && (
         <SummaryView

@@ -11,7 +11,7 @@ import {
   monthPeriod,
   shiftMonth,
   shiftWeek,
-  weekPeriod,
+  payWeekFor,
   type Period,
   type SalaryPayment,
 } from '../../lib/salary'
@@ -29,7 +29,7 @@ function recentPeriods(worker: SalaryWorker): Period[] {
     const month = monthKey(today)
     return Array.from({ length: HISTORY_PERIODS }, (_, i) => monthPeriod(shiftMonth(month, -i)))
   }
-  const week = weekPeriod(today)
+  const week = payWeekFor(worker.category, today)
   return Array.from({ length: HISTORY_PERIODS }, (_, i) => shiftWeek(week, -i))
 }
 

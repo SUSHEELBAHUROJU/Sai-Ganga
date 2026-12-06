@@ -19,6 +19,8 @@ import {
   shiftMonth,
   shiftWeek,
   sumMoney,
+  wageWeekPeriod,
+  wageWeeksPaidInMonth,
   weekPeriod,
   weeksStartingInMonth,
   weekdayShort,
@@ -80,7 +82,7 @@ test('sumMoney adds in paise, so totals are exact', () => {
   assert.equal(sumMoney(['1250.55', 749.45, null]), 2000)
 })
 
-test('weeks run Monday to Sunday', () => {
+test('operator weeks run Monday to Sunday', () => {
   assert.deepEqual(weekPeriod('2026-12-06'), { start: '2026-11-30', end: '2026-12-06' }) // a Sunday
   assert.deepEqual(weekPeriod('2026-11-30'), { start: '2026-11-30', end: '2026-12-06' }) // a Monday
   assert.deepEqual(shiftWeek({ start: '2026-11-30', end: '2026-12-06' }, -1), { start: '2026-11-23', end: '2026-11-29' })
@@ -93,10 +95,31 @@ test('months: bounds, leap years, shifting', () => {
   assert.equal(shiftMonth('2026-01', -1), '2025-12')
   assert.equal(shiftMonth('2026-12', 1), '2027-01')
   assert.deepEqual(payPeriodFor('employee', '2026-12-15'), { start: '2026-12-01', end: '2026-12-31' })
-  assert.deepEqual(payPeriodFor('daily_wage', '2026-12-15'), { start: '2026-12-14', end: '2026-12-20' })
+  assert.deepEqual(payPeriodFor('operator', '2026-12-15'), { start: '2026-12-14', end: '2026-12-20' })
+  assert.deepEqual(payPeriodFor('daily_wage', '2026-12-15'), { start: '2026-12-13', end: '2026-12-19' })
 })
 
-test('each week belongs to the month its Monday is in', () => {
+test('daily wage weeks run Sunday to Saturday (paid Saturday)', () => {
+  const week = { start: '2026-11-29', end: '2026-12-05' }
+  assert.deepEqual(wageWeekPeriod('2026-11-29'), week) // the Sunday
+  assert.deepEqual(wageWeekPeriod('2026-12-02'), week) // midweek
+  assert.deepEqual(wageWeekPeriod('2026-12-05'), week) // the Saturday, pay day
+  assert.deepEqual(wageWeekPeriod('2026-12-06'), { start: '2026-12-06', end: '2026-12-12' }) // next Sunday starts a new week
+  assert.equal(weekdayShort(week.start), 'Sun')
+  assert.equal(weekdayShort(week.end), 'Sat')
+})
+
+test('each daily wage week belongs to the month its Saturday (pay day) is in', () => {
+  const dec = wageWeeksPaidInMonth('2026-12').map((w) => w.end)
+  assert.deepEqual(dec, ['2026-12-05', '2026-12-12', '2026-12-19', '2026-12-26'])
+  assert.deepEqual(wageWeeksPaidInMonth('2026-12')[0], { start: '2026-11-29', end: '2026-12-05' }) // starts in Nov, paid in Dec
+  const jan = wageWeeksPaidInMonth('2027-01').map((w) => w.end)
+  assert.deepEqual(jan, ['2027-01-02', '2027-01-09', '2027-01-16', '2027-01-23', '2027-01-30'])
+  const oct = wageWeeksPaidInMonth('2026-10').map((w) => w.end) // 1 Oct 2026 is a Thursday
+  assert.equal(oct[0], '2026-10-03')
+})
+
+test('each operator week belongs to the month its Monday is in', () => {
   const dec = weeksStartingInMonth('2026-12').map((w) => w.start)
   assert.deepEqual(dec, ['2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'])
   const nov = weeksStartingInMonth('2026-11').map((w) => w.start)

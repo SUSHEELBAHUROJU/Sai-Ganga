@@ -63,9 +63,15 @@ export function monthLabel(month: string): string {
   return new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 }
 
+/** "Sun 29 Nov – Sat 5 Dec" — a daily wage week, its days spelt out so pay day is plain. */
+export function wageWeekLabel(period: Period, withYear = false): string {
+  return `Sun ${shortDate(period.start)} – Sat ${shortDate(period.end, withYear)}`
+}
+
 /** The label for a worker's pay period — a week, or a month for employees. */
 export function payPeriodLabel(category: WorkerCategory, period: Period): string {
-  return category === 'employee' ? monthLabel(monthKey(period.start)) : `Week ${weekLabel(period)}`
+  if (category === 'employee') return monthLabel(monthKey(period.start))
+  return category === 'daily_wage' ? `Week ${wageWeekLabel(period, true)}` : `Week ${weekLabel(period)}`
 }
 
 export function paymentForLabel(category: WorkerCategory, p: SalaryPayment): string {
@@ -443,9 +449,8 @@ export function buildDailyWageRegister(
         marks: dw.days.map((d) => (d.status === 'present' ? 'P' : d.status === 'absent' ? 'A' : '')),
         present: dw.present,
         rateText: rates.map((r) => r.toLocaleString('en-IN', { maximumFractionDigits: 2 })).join('/'),
-        wage: s.payment.payable,
-        paid: s.payment.paid,
-        pending: s.payment.pending,
+        // Paid in cash on the Saturday: what was recorded, else the week's wage.
+        received: s.payment.paid > 0 ? s.payment.paid : s.payment.payable,
       }
     }),
   }

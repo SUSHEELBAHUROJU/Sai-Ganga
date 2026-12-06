@@ -7,6 +7,8 @@ import {
   cashPaidInRange,
   monthPeriod,
   sumMoney,
+  wageWeekPeriod,
+  wageWeeksPaidInMonth,
   weeksStartingInMonth,
   type Period,
   type WorkerCategory,
@@ -16,6 +18,7 @@ import {
   buildConsolidatedReport,
   monthLabel,
   summarizeGroup,
+  wageWeekLabel,
   workerAdvance,
   weekLabel,
   type ConsolidatedGroup,
@@ -36,8 +39,7 @@ const CARD_TONE: Record<WorkerCategory, string> = {
  * and the consolidated PDF.
  *
  * Week covers the weekly-paid (operators, daily wage). Month adds the
- * monthly staff and counts each weekly worker's weeks that start in that
- * month, so a week is never counted in two months.
+ * monthly staff; each weekly worker's week is counted in one month only.
  */
 export function SummaryView({
   by,
@@ -58,26 +60,45 @@ export function SummaryView({
   const [category, setCategory] = useState<WorkerCategory | null>(null)
   const [search, setSearch] = useState('')
 
-  const { groups, range, label, lastWeek } = useMemo(() => {
+  // Operators' weeks run Monday–Sunday, daily wage Sunday–Saturday. A week
+  // view pairs each operator week with the daily wage week sharing six of
+  // its days; a month view counts operator weeks by their Monday and daily
+  // wage weeks by their Saturday (pay day).
+  const { groups, range, label, openWeek, dailyNote } = useMemo(() => {
     if (by === 'week') {
+      const dailyWeek = wageWeekPeriod(week.start)
       const g: ConsolidatedGroup[] = [
         { category: 'operator', periods: [week] },
-        { category: 'daily_wage', periods: [week] },
+        { category: 'daily_wage', periods: [dailyWeek] },
       ]
-      return { groups: g, range: week, label: `Week ${weekLabel(week)}`, lastWeek: week }
+      return {
+        groups: g,
+        range: { start: dailyWeek.start, end: week.end },
+        label: `Week ${weekLabel(week)}`,
+        openWeek: { operator: week, daily_wage: dailyWeek } as Record<'operator' | 'daily_wage', Period | null>,
+        dailyNote: `Daily wage week: ${wageWeekLabel(dailyWeek)}`,
+      }
     }
     const m = monthPeriod(month)
-    const weeks = weeksStartingInMonth(month)
+    const opWeeks = weeksStartingInMonth(month)
+    const dwWeeks = wageWeeksPaidInMonth(month)
     const g: ConsolidatedGroup[] = [
-      { category: 'operator', periods: weeks },
-      { category: 'daily_wage', periods: weeks },
+      { category: 'operator', periods: opWeeks },
+      { category: 'daily_wage', periods: dwWeeks },
       { category: 'employee', periods: [m] },
     ]
+    const all = [m, ...opWeeks, ...dwWeeks]
     const r: Period = {
-      start: weeks.length && weeks[0].start < m.start ? weeks[0].start : m.start,
-      end: weeks.length && weeks[weeks.length - 1].end > m.end ? weeks[weeks.length - 1].end : m.end,
+      start: all.reduce((a, p) => (p.start < a ? p.start : a), m.start),
+      end: all.reduce((a, p) => (p.end > a ? p.end : a), m.end),
     }
-    return { groups: g, range: r, label: monthLabel(month), lastWeek: weeks[weeks.length - 1] ?? null }
+    return {
+      groups: g,
+      range: r,
+      label: monthLabel(month),
+      openWeek: { operator: opWeeks.at(-1) ?? null, daily_wage: dwWeeks.at(-1) ?? null },
+      dailyNote: null,
+    }
   }, [by, week, month])
 
   const { workers, data, isLoading } = useSalaryRange(range.start, range.end)
@@ -98,14 +119,16 @@ export function SummaryView({
 
   const rows = sections.flatMap((s) => s.rows)
   const ids = new Set(rows.map((r) => r.worker.id))
-  // Cash that went out in the dates shown — what the Expenses report shows for salaries.
+  // Cash that went out in the dates shown (the Mon–Sun week, which holds the
+  // daily wage pay day too) — what the Expenses report shows for salaries.
   const cashRange = by === 'week' ? week : monthPeriod(month)
   const cashOut = data ? cashPaidInRange(data.payments, cashRange, ids) : 0
   const advances = data ? sumMoney(rows.map((r) => workerAdvance(r.worker, data))) : 0
 
   function open(workerId: string, cat: WorkerCategory) {
-    if (cat === 'employee') navigate(workerPath(workerId, cat, monthPeriod(month)))
-    else if (lastWeek) navigate(workerPath(workerId, cat, by === 'week' ? week : lastWeek))
+    if (cat === 'employee') return navigate(workerPath(workerId, cat, monthPeriod(month)))
+    const p = openWeek[cat]
+    if (p) navigate(workerPath(workerId, cat, p))
   }
 
   const segment = (value: 'week' | 'month', text: string) => (
@@ -177,7 +200,7 @@ export function SummaryView({
           </div>
           {by === 'week' && (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Monthly staff are in <b>By Month</b>.
+              {dailyNote}. Monthly staff are in <b>By Month</b>.
             </p>
           )}
 

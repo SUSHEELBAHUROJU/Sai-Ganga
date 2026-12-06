@@ -6,7 +6,7 @@
  * What a worker earned is never stored; it is always worked out here from
  * the saved records:
  *   operator   — Σ production lines (kg × rate per kg) + Σ extra daily wages, per Mon–Sun week
- *   daily_wage — Σ daily rate for each day marked Present, per Mon–Sun week
+ *   daily_wage — Σ daily rate for each day marked Present, per Sun–Sat week (paid Saturday)
  *   employee   — monthly salary; in 'attendance' mode less one day's pay
  *                (salary ÷ days in month) for each day marked Absent
  *
@@ -164,10 +164,21 @@ export function weekStart(iso: string): string {
   return addDays(iso, day === 0 ? -6 : 1 - day)
 }
 
-/** The Monday–Sunday week holding `iso`. */
+/** The Monday–Sunday week holding `iso` — an operator's pay week. */
 export function weekPeriod(iso: string): Period {
   const start = weekStart(iso)
   return { start, end: addDays(start, 6) }
+}
+
+/** The Sunday–Saturday week holding `iso` — a daily wage worker's pay week, paid on the Saturday. */
+export function wageWeekPeriod(iso: string): Period {
+  const start = addDays(iso, -parseISO(iso).getDay())
+  return { start, end: addDays(start, 6) }
+}
+
+/** The pay week holding `iso` for a weekly-paid worker. */
+export function payWeekFor(category: 'operator' | 'daily_wage', iso: string): Period {
+  return category === 'daily_wage' ? wageWeekPeriod(iso) : weekPeriod(iso)
 }
 
 /** "2026-12" for any date in December 2026. */
@@ -216,6 +227,19 @@ export function weeksStartingInMonth(month: string): Period[] {
   return weeks
 }
 
+/**
+ * Daily wage weeks counted in a month: those whose Saturday — pay day —
+ * falls in it. Each week belongs to exactly one month, the one its wages
+ * were paid in.
+ */
+export function wageWeeksPaidInMonth(month: string): Period[] {
+  const { start, end } = monthPeriod(month)
+  let saturday = addDays(start, (6 - parseISO(start).getDay() + 7) % 7)
+  const weeks: Period[] = []
+  for (; saturday <= end; saturday = addDays(saturday, 7)) weeks.push({ start: addDays(saturday, -6), end: saturday })
+  return weeks
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export function weekdayShort(iso: string): string {
   return WEEKDAYS[parseISO(iso).getDay()]
@@ -224,9 +248,9 @@ export function weekdayShort(iso: string): string {
 export const inPeriod = (date: string, period: Period) => date >= period.start && date <= period.end
 export const samePeriod = (a: Period, b: Period) => a.start === b.start && a.end === b.end
 
-/** The pay period holding a date: a Mon–Sun week, or the month for employees. */
+/** The pay period holding a date: the month for employees, else the worker's pay week. */
 export function payPeriodFor(category: WorkerCategory, iso: string): Period {
-  return category === 'employee' ? monthPeriod(monthKey(iso)) : weekPeriod(iso)
+  return category === 'employee' ? monthPeriod(monthKey(iso)) : payWeekFor(category, iso)
 }
 
 /* ------------------------------------------------------------------ rates */

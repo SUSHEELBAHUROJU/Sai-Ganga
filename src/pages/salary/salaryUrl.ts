@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom'
 import { isValidISODate, todayISODate } from '../../lib/date'
-import { monthKey, weekPeriod, type Period, type WorkerCategory } from '../../lib/salary'
+import { monthKey, wageWeekPeriod, weekPeriod, type Period, type WorkerCategory } from '../../lib/salary'
 
 /**
  * The salary screens keep their tab and the week / month on show in the URL,
@@ -36,13 +36,19 @@ export function useSalaryParams() {
   const [params, setParams] = useSearchParams()
   const today = todayISODate()
   const thisWeek = weekPeriod(today)
+  const thisWageWeek = wageWeekPeriod(today)
   const thisMonth = monthKey(today)
 
   const tabParam = params.get('tab')
   const tab: SalaryTab = isTab(tabParam) ? tabParam : storedTab()
 
+  // One date drives both kinds of week: operators' Mon–Sun and daily wage
+  // Sun–Sat. Operators store their Monday, daily wage its Saturday, so either
+  // way the other tab lands on the week sharing six of the same days.
   const weekParam = params.get('week')
-  const week = weekPeriod(isValidISODate(weekParam) && weekParam <= today ? weekParam : today)
+  const anchor = isValidISODate(weekParam) && weekParam <= today ? weekParam : today
+  const week = weekPeriod(anchor)
+  const wageWeek = wageWeekPeriod(anchor)
 
   const monthParam = params.get('month')
   const month = isMonthKey(monthParam) && monthParam <= thisMonth ? monthParam : thisMonth
@@ -76,6 +82,9 @@ export function useSalaryParams() {
     },
     week,
     setWeek: (p: Period) => update({ week: p.start === thisWeek.start ? null : p.start }),
+    /** Daily wage: Sunday–Saturday, paid on the Saturday. */
+    wageWeek,
+    setWageWeek: (p: Period) => update({ week: p.start === thisWageWeek.start ? null : p.end }),
     month,
     setMonth: (m: string) => update({ month: m === thisMonth ? null : m }),
     by,
