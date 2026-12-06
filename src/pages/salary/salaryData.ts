@@ -38,7 +38,7 @@ import type {
 } from '../../lib/pdfGenerator'
 
 /** "4,070.5 kg" — grouped the Indian way, like rupees. */
-const kgText = (kg: number) => `${kg.toLocaleString('en-IN', { maximumFractionDigits: 3 })} kg`
+export const kgText = (kg: number) => `${kg.toLocaleString('en-IN', { maximumFractionDigits: 3 })} kg`
 
 /* ------------------------------------------------------------------ labels */
 
@@ -48,6 +48,10 @@ const shortDate = (iso: string, withYear = false) =>
     month: 'short',
     ...(withYear ? { year: 'numeric' } : {}),
   })
+
+/** A day as "Mon 30". */
+export const dayShort = (iso: string) =>
+  `${new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' })} ${Number(iso.slice(8))}`
 
 /** "30 Nov – 6 Dec 2026". */
 export function weekLabel(period: Period): string {
@@ -343,6 +347,8 @@ export type GroupRow = {
   payable: number
   paid: number
   pending: number
+  /** Operators only: money with him ahead of what he earned (an advance). */
+  overpaid: number
   status: PaymentStatus
 }
 
@@ -365,7 +371,15 @@ export function summarizeGroup(workers: SalaryWorker[], group: ConsolidatedGroup
         : group.category === 'daily_wage'
           ? `${per.reduce((d, r) => d + (r.daily?.present ?? 0), 0)} days`
           : per[0].workText
-    return { worker: w, work, payable: t.payable, paid: t.paid, pending: t.pending, status }
+    return {
+      worker: w,
+      work,
+      payable: t.payable,
+      paid: t.paid,
+      pending: t.pending,
+      overpaid: group.category === 'operator' ? t.overpaid : 0,
+      status,
+    }
   })
 }
 

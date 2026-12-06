@@ -86,8 +86,8 @@ export function PaySalaryModal({
     if (!isAdvance && !runningAccount && totalPaise > pendingPaise) {
       return showToast(
         pendingPaise > 0
-          ? `That is more than the ${formatRupees(pending)} pending — give the extra as an advance instead`
-          : 'Nothing is pending for this period — give it as an advance instead',
+          ? `That is more than the ${formatRupees(pending)} to pay — give the extra as an advance instead`
+          : 'Nothing is left to pay for this period — give it as an advance instead',
         'error',
       )
     }
@@ -131,7 +131,7 @@ export function PaySalaryModal({
           </p>
           {!isAdvance && (
             <p className="mt-1 font-semibold text-red-600 dark:text-red-400">
-              {runningAccount ? 'Total due' : 'Pending'} {formatRupees(pending)}
+              To pay {formatRupees(pending)}
             </p>
           )}
           {advanceLeft > 0 && (
