@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test 'tests/**/*.test.ts'",
+    "test:db": "supabase db query --linked -f supabase/tests/salary_management.test.sql"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.8",

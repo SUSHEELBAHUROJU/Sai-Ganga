@@ -154,8 +154,12 @@ export function RecordsPage() {
           showToast(`${RECORD_KIND_LABEL[deleting.kind]} entry deleted`)
           setDeleting(null)
         },
-        onError: (err) =>
-          showToast(err instanceof BilledSaleError ? err.message : 'Could not delete entry', 'error'),
+        onError: (err) => {
+          // A rule the database enforces (e.g. an expense booked by a salary
+          // payment, which is only removed by voiding the payment) explains itself.
+          const dbRule = (err as { code?: string } | null)?.code === 'P0001'
+          showToast(err instanceof BilledSaleError || dbRule ? err.message : 'Could not delete entry', 'error')
+        },
       },
     )
   }

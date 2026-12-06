@@ -2300,3 +2300,420 @@ export function generateSupplierLedgerReportBlob(
     `Supplier_Ledger_${slug(periodLabel)}.pdf`,
   )
 }
+
+/* ==========================================================================
+ * Salary & wages
+ *
+ * One section per worker, drawn from the saved records themselves (each
+ * production line, extra wage, attendance mark and payment) rather than
+ * only the totals — so the person paid can check every line. The same
+ * section is used alone (one worker's slip) and in the consolidated report,
+ * one worker after another after the summary tables.
+ * ========================================================================== */
+
+export type SalaryReportPayment = {
+  date: string
+  /** "Week 30 Nov – 6 Dec" / "December 2026" / "Advance". */
+  forLabel: string
+  method: string
+  note: string
+  amount: number
+  voided: boolean
+  /** Advances are listed, but aren't paid toward the period's salary. */
+  isAdvance: boolean
+}
+
+/** One pay period's figures — a week, or the month for employees. */
+export type SalaryReportPeriod = {
+  label: string
+  work: string
+  payable: number
+  paid: number
+  pending: number
+  status: string
+}
+
+type SalaryTotals = {
+  payable: number
+  paid: number
+  fromAdvance: number
+  pending: number
+  overpaid: number
+  advanceOutstanding: number
+  periods: SalaryReportPeriod[]
+  payments: SalaryReportPayment[]
+}
+
+export type OperatorSalaryReport = SalaryTotals & {
+  kind: 'operator'
+  name: string
+  periodLabel: string
+  /** Production lines and extra wages, by date. Extra wages have kg and rate null. */
+  lines: { date: string; produced: string; kg: number | null; rate: number | null; amount: number }[]
+  byType: { name: string; kg: number; amount: number }[]
+  productionKg: number
+  productionAmount: number
+  extraAmount: number
+}
+
+export type DailyWageSalaryReport = SalaryTotals & {
+  kind: 'daily_wage'
+  name: string
+  periodLabel: string
+  days: { date: string; status: string; rate: number; wage: number }[]
+  present: number
+  absent: number
+  unmarked: number
+}
+
+export type EmployeeSalaryReport = SalaryTotals & {
+  kind: 'employee'
+  name: string
+  periodLabel: string
+  days: { date: string; status: string }[]
+  counts: { label: string; days: number }[]
+  mode: 'fixed' | 'attendance'
+  monthlySalary: number
+  daysInMonth: number
+  perDay: number
+  absentDays: number
+  absentDeduction: number
+}
+
+export type SalaryWorkerReport = OperatorSalaryReport | DailyWageSalaryReport | EmployeeSalaryReport
+
+export type SalaryConsolidatedReport = {
+  periodLabel: string
+  sections: {
+    title: string
+    rows: { name: string; work: string; payable: number; paid: number; pending: number; status: string }[]
+  }[]
+  cashPaidOut: number
+  advanceOutstanding: number
+  workers: SalaryWorkerReport[]
+}
+
+const SALARY_TITLE: Record<SalaryWorkerReport['kind'], string> = {
+  operator: 'Operator Salary',
+  daily_wage: 'Daily Wage Salary',
+  employee: 'Employee Salary',
+}
+
+const SALARY_PARTY: Record<SalaryWorkerReport['kind'], string> = {
+  operator: 'Operator',
+  daily_wage: 'Daily wage worker',
+  employee: 'Employee',
+}
+
+const weekdayOf = (iso: string) => WEEKDAY_NAMES[new Date(`${iso}T00:00:00`).getDay()].slice(0, 3)
+
+const attendanceColor = (cell: string): Rgb | undefined =>
+  cell === 'Absent' ? RED : cell === 'Present' ? GREEN : cell === 'Not marked' ? MUTED_TEXT : undefined
+
+const statusColor = (cell: string): Rgb | undefined =>
+  cell === 'Paid' ? GREEN : cell === 'Pending' || cell === 'Partially Paid' ? RED : MUTED_TEXT
+
+function drawSalaryPeriods(doc: jsPDF, y: number, periods: SalaryReportPeriod[]): number {
+  y = drawSectionTitle(doc, y, 'Pay Periods')
+  return drawReportTable(
+    doc,
+    y,
+    [
+      { header: 'PERIOD', x: 2, width: 50 },
+      { header: 'WORK', x: 54, width: 34 },
+      { header: 'SALARY', x: 112, align: 'right' },
+      { header: 'PAID', x: 136, align: 'right', color: () => GREEN },
+      { header: 'PENDING', x: 160, align: 'right', color: (c) => (c === money(0) ? undefined : RED) },
+      { header: 'STATUS', x: 163, color: statusColor },
+    ],
+    periods.map((p) => [p.label, p.work, money(p.payable), money(p.paid), money(p.pending), p.status]),
+    'No pay periods.',
+    periods.length > 1
+      ? [
+          'TOTAL',
+          '',
+          money(sumOf(periods.map((p) => p.payable))),
+          money(sumOf(periods.map((p) => p.paid))),
+          money(sumOf(periods.map((p) => p.pending))),
+          '',
+        ]
+      : undefined,
+  )
+}
+
+const sumOf = (ns: number[]) => Math.round(ns.reduce((a, b) => a + Math.round(b * 100), 0)) / 100
+
+function drawSalaryPayments(doc: jsPDF, y: number, payments: SalaryReportPayment[]): number {
+  y = drawSectionTitle(doc, y, 'Payments')
+  const towardSalary = payments.filter((p) => !p.voided && !p.isAdvance)
+  return drawReportTable(
+    doc,
+    y,
+    [
+      { header: 'DATE', x: 2 },
+      { header: 'FOR', x: 24, width: 46 },
+      { header: 'METHOD', x: 72, width: 24 },
+      { header: 'NOTE', x: 98, width: 60 },
+      {
+        header: 'AMOUNT (Rs.)',
+        x: 184,
+        align: 'right',
+        bold: true,
+        color: (_c, row) => (row[2] === 'VOIDED' ? MUTED_TEXT : GREEN),
+      },
+    ],
+    payments.map((p) => [
+      reportDate(p.date),
+      p.forLabel,
+      p.voided ? 'VOIDED' : p.method,
+      p.note,
+      p.voided ? `(${money(p.amount)})` : money(p.amount),
+    ]),
+    'No payments recorded for this period.',
+    towardSalary.length ? ['', '', '', 'PAID FOR SALARY', money(sumOf(towardSalary.map((p) => p.amount)))] : undefined,
+  )
+}
+
+function drawSalarySummary(doc: jsPDF, y: number, r: SalaryWorkerReport, earned: { label: string; value: number }[]) {
+  const rows = [
+    ...earned.map((e) => ({ label: e.label, value: rs(e.value) })),
+    { label: 'Total salary', value: rs(r.payable) },
+    { label: r.fromAdvance > 0 ? `Paid (incl. Rs. ${money(r.fromAdvance)} from advance)` : 'Paid', value: rs(r.paid) },
+  ]
+  if (r.overpaid > 0) rows.push({ label: 'Paid more than earned', value: rs(r.overpaid) })
+  if (r.advanceOutstanding > 0) rows.push({ label: 'Advance not yet adjusted', value: rs(r.advanceOutstanding) })
+  return drawSummaryBlock(doc, y, rows, { label: 'PENDING', value: rs(r.pending) })
+}
+
+/** One worker's section: who, the saved records, the calculation and the payments. */
+function drawSalaryWorker(doc: jsPDF, startY: number, r: SalaryWorkerReport): number {
+  let y = drawPartyBlock(doc, startY, `${SALARY_PARTY[r.kind]} · ${r.periodLabel}`, r.name)
+
+  if (r.kind === 'operator') {
+    y = drawKeyFigures(doc, y, [
+      { label: 'Produced', value: `${num(r.productionKg)} kg` },
+      { label: 'Total salary', value: rs(r.payable) },
+      { label: 'Paid', value: rs(r.paid), tone: 'green' },
+      { label: 'Pending', value: rs(r.pending), tone: r.pending > 0 ? 'red' : 'gray' },
+    ])
+    y = drawSectionTitle(doc, y, 'Day-wise Production & Extra Wages')
+    y = drawReportTable(
+      doc,
+      y,
+      [
+        { header: 'DATE', x: 2 },
+        { header: 'DAY', x: 24 },
+        { header: 'PRODUCED / WORK', x: 36, width: 70 },
+        { header: 'QTY (KG)', x: 128, align: 'right' },
+        { header: 'RATE/KG', x: 152, align: 'right' },
+        { header: 'AMOUNT (Rs.)', x: 184, align: 'right', bold: true },
+      ],
+      r.lines.map((l) => [
+        reportDate(l.date),
+        weekdayOf(l.date),
+        l.produced,
+        l.kg === null ? '' : num(l.kg),
+        l.rate === null ? '' : l.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 }),
+        money(l.amount),
+      ]),
+      'No production or extra wages recorded.',
+      r.lines.length ? ['', '', 'TOTAL', num(r.productionKg), '', money(r.payable)] : undefined,
+    )
+    if (r.byType.length) {
+      y = drawSectionTitle(doc, y, 'Production Totals')
+      y = drawReportTable(
+        doc,
+        y,
+        [
+          { header: 'PRODUCED', x: 2, width: 100 },
+          { header: 'QTY (KG)', x: 140, align: 'right' },
+          { header: 'AMOUNT (Rs.)', x: 184, align: 'right', bold: true },
+        ],
+        r.byType.map((t) => [t.name, num(t.kg), money(t.amount)]),
+        '',
+        ['TOTAL PRODUCTION', num(r.productionKg), money(r.productionAmount)],
+      )
+    }
+    if (r.periods.length > 1) y = drawSalaryPeriods(doc, y, r.periods)
+    y = drawSalarySummary(doc, y, r, [
+      { label: 'Production amount', value: r.productionAmount },
+      { label: 'Extra daily wages', value: r.extraAmount },
+    ])
+  } else if (r.kind === 'daily_wage') {
+    y = drawKeyFigures(doc, y, [
+      { label: 'Days present', value: String(r.present), note: `${r.absent} absent${r.unmarked ? ` · ${r.unmarked} not marked` : ''}` },
+      { label: 'Total salary', value: rs(r.payable) },
+      { label: 'Paid', value: rs(r.paid), tone: 'green' },
+      { label: 'Pending', value: rs(r.pending), tone: r.pending > 0 ? 'red' : 'gray' },
+    ])
+    y = drawSectionTitle(doc, y, 'Attendance (Monday to Sunday)')
+    y = drawReportTable(
+      doc,
+      y,
+      [
+        { header: 'DATE', x: 2 },
+        { header: 'DAY', x: 26 },
+        { header: 'ATTENDANCE', x: 42, color: attendanceColor },
+        { header: 'DAILY WAGE (Rs.)', x: 140, align: 'right' },
+        { header: 'WAGE (Rs.)', x: 184, align: 'right', bold: true },
+      ],
+      r.days.map((d) => [reportDate(d.date), weekdayOf(d.date), d.status, money(d.rate), money(d.wage)]),
+      'No days in this period.',
+      ['', '', `${r.present} PRESENT · ${r.absent} ABSENT`, '', money(r.payable)],
+    )
+    if (r.periods.length > 1) y = drawSalaryPeriods(doc, y, r.periods)
+    y = drawSalarySummary(doc, y, r, [{ label: `${r.present} days present`, value: r.payable }])
+  } else {
+    y = drawKeyFigures(doc, y, [
+      { label: 'Monthly salary', value: rs(r.monthlySalary), tone: 'gray' },
+      { label: 'Payable', value: rs(r.payable) },
+      { label: 'Paid', value: rs(r.paid), tone: 'green' },
+      { label: 'Pending', value: rs(r.pending), tone: r.pending > 0 ? 'red' : 'gray' },
+    ])
+    y = drawSectionTitle(doc, y, 'Monthly Attendance')
+    // Two half-month columns side by side keep a whole month on one page.
+    const half = Math.ceil(r.days.length / 2)
+    const rows = r.days.slice(0, half).map((d, i) => {
+      const e = r.days[half + i]
+      return [
+        reportDate(d.date),
+        weekdayOf(d.date),
+        d.status,
+        e ? reportDate(e.date) : '',
+        e ? weekdayOf(e.date) : '',
+        e?.status ?? '',
+      ]
+    })
+    y = drawReportTable(
+      doc,
+      y,
+      [
+        { header: 'DATE', x: 2 },
+        { header: 'DAY', x: 24 },
+        { header: 'STATUS', x: 38, color: attendanceColor },
+        { header: 'DATE', x: 95 },
+        { header: 'DAY', x: 117 },
+        { header: 'STATUS', x: 131, color: attendanceColor },
+      ],
+      rows,
+      'No days.',
+    )
+    y = drawSectionTitle(doc, y, 'Attendance Summary')
+    y = drawReportTable(
+      doc,
+      y,
+      [
+        { header: 'STATUS', x: 2, width: 100 },
+        { header: 'DAYS', x: 184, align: 'right', bold: true },
+      ],
+      r.counts.map((c) => [c.label, String(c.days)]),
+      '',
+      ['DAYS IN MONTH', String(r.daysInMonth)],
+    )
+    y = drawNote(
+      doc,
+      y,
+      r.mode === 'fixed'
+        ? 'Fixed monthly salary — paid in full; attendance is kept for the record.'
+        : `Attendance-based — one day's pay (Rs. ${money(r.monthlySalary)} / ${r.daysInMonth} days = Rs. ${money(r.perDay)}) is cut for each day absent. Paid leave, weekly offs, holidays and unmarked days are paid.`,
+    )
+    y = drawSalarySummary(doc, y, r, [
+      { label: 'Monthly salary', value: r.monthlySalary },
+      ...(r.absentDeduction > 0 ? [{ label: `Less ${r.absentDays} days absent`, value: -r.absentDeduction }] : []),
+    ])
+  }
+
+  return drawSalaryPayments(doc, y, r.payments)
+}
+
+export function generateSalaryWorkerDoc(r: SalaryWorkerReport): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const y = drawReportHeader(doc, SALARY_TITLE[r.kind], r.periodLabel)
+  drawSalaryWorker(doc, y, r)
+  return finishReport(doc)
+}
+
+export function generateSalaryWorkerBlob(r: SalaryWorkerReport) {
+  return reportBlob(generateSalaryWorkerDoc(r), `Salary_${slug(r.name)}_${slug(r.periodLabel)}.pdf`)
+}
+
+/**
+ * All three kinds of worker for a period: grand totals, a summary table per
+ * kind, then every worker's own section with their saved records.
+ */
+export function generateSalaryConsolidatedDoc(report: SalaryConsolidatedReport): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  let y = drawReportHeader(doc, 'Salary Report', report.periodLabel)
+
+  const all = report.sections.flatMap((s) => s.rows)
+  const payable = sumOf(all.map((r) => r.payable))
+  const paid = sumOf(all.map((r) => r.paid))
+  const pending = sumOf(all.map((r) => r.pending))
+  y = drawKeyFigures(doc, y, [
+    { label: 'Total salary', value: rs(payable) },
+    { label: 'Paid', value: rs(paid), tone: 'green' },
+    { label: 'Pending', value: rs(pending), tone: pending > 0 ? 'red' : 'gray' },
+    { label: 'Cash paid out', value: rs(report.cashPaidOut), tone: 'gray', note: 'salary + advances, by paid date' },
+  ])
+
+  for (const section of report.sections) {
+    y = drawSectionTitle(doc, y, section.title)
+    y = drawReportTable(
+      doc,
+      y,
+      [
+        { header: 'S.NO', x: 2 },
+        { header: 'NAME', x: 14, width: 46 },
+        { header: 'WORK', x: 62, width: 34 },
+        { header: 'SALARY', x: 118, align: 'right' },
+        { header: 'PAID', x: 140, align: 'right', color: () => GREEN },
+        { header: 'PENDING', x: 162, align: 'right', color: (c) => (c === money(0) ? undefined : RED) },
+        { header: 'STATUS', x: 165, width: 21, color: statusColor },
+      ],
+      section.rows.map((r, i) => [
+        String(i + 1),
+        r.name,
+        r.work,
+        money(r.payable),
+        money(r.paid),
+        money(r.pending),
+        r.status,
+      ]),
+      'No one in this period.',
+      section.rows.length
+        ? [
+            '',
+            'TOTAL',
+            '',
+            money(sumOf(section.rows.map((r) => r.payable))),
+            money(sumOf(section.rows.map((r) => r.paid))),
+            money(sumOf(section.rows.map((r) => r.pending))),
+            '',
+          ]
+        : undefined,
+    )
+  }
+
+  y = drawSummaryBlock(
+    doc,
+    y,
+    [
+      ...report.sections.map((s) => ({ label: s.title, value: rs(sumOf(s.rows.map((r) => r.payable))) })),
+      { label: 'Grand total salary', value: rs(payable) },
+      { label: 'Paid', value: rs(paid) },
+      ...(report.advanceOutstanding > 0 ? [{ label: 'Advances not yet adjusted', value: rs(report.advanceOutstanding) }] : []),
+    ],
+    { label: 'GRAND PENDING', value: rs(pending) },
+  )
+
+  for (const worker of report.workers) {
+    y = newReportPage(doc)
+    y = drawSalaryWorker(doc, y, worker)
+  }
+
+  return finishReport(doc)
+}
+
+export function generateSalaryConsolidatedBlob(report: SalaryConsolidatedReport) {
+  return reportBlob(generateSalaryConsolidatedDoc(report), `Salary_Report_${slug(report.periodLabel)}.pdf`)
+}

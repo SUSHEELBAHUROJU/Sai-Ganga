@@ -236,6 +236,7 @@ export type Database = {
           notes: string | null
           period_end: string
           period_start: string
+          salary_payment_id: string | null
           units: number | null
           updated_at: string
         }
@@ -249,6 +250,7 @@ export type Database = {
           notes?: string | null
           period_end: string
           period_start: string
+          salary_payment_id?: string | null
           units?: number | null
           updated_at?: string
         }
@@ -262,6 +264,7 @@ export type Database = {
           notes?: string | null
           period_end?: string
           period_start?: string
+          salary_payment_id?: string | null
           units?: number | null
           updated_at?: string
         }
@@ -824,6 +827,305 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      salary_attendance: {
+        Row: {
+          att_date: string
+          created_at: string
+          created_by: string | null
+          id: string
+          status: string
+          updated_at: string
+          worker_id: string
+        }
+        Insert: {
+          att_date: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          status: string
+          updated_at?: string
+          worker_id: string
+        }
+        Update: {
+          att_date?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          status?: string
+          updated_at?: string
+          worker_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salary_attendance_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "salary_workers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salary_operator_extra_wages: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          updated_at: string
+          work_date: string
+          worker_id: string
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          updated_at?: string
+          work_date: string
+          worker_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          updated_at?: string
+          work_date?: string
+          worker_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salary_operator_extra_wages_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "salary_workers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salary_operator_production: {
+        Row: {
+          amount: number | null
+          created_at: string
+          created_by: string | null
+          id: string
+          notes: string | null
+          production_type_id: string
+          quantity_kg: number
+          rate_per_kg: number
+          updated_at: string
+          work_date: string
+          worker_id: string
+        }
+        Insert: {
+          amount?: never
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          notes?: string | null
+          production_type_id: string
+          quantity_kg: number
+          rate_per_kg: number
+          updated_at?: string
+          work_date: string
+          worker_id: string
+        }
+        Update: {
+          amount?: never
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          notes?: string | null
+          production_type_id?: string
+          quantity_kg?: number
+          rate_per_kg?: number
+          updated_at?: string
+          work_date?: string
+          worker_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salary_operator_production_production_type_id_fkey"
+            columns: ["production_type_id"]
+            isOneToOne: false
+            referencedRelation: "salary_production_types"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "salary_operator_production_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "salary_workers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salary_payments: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          method: string
+          notes: string | null
+          paid_on: string
+          period_end: string | null
+          period_start: string | null
+          void_reason: string | null
+          voided_at: string | null
+          worker_id: string
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          method: string
+          notes?: string | null
+          paid_on: string
+          period_end?: string | null
+          period_start?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          worker_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          method?: string
+          notes?: string | null
+          paid_on?: string
+          period_end?: string | null
+          period_start?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          worker_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salary_payments_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "salary_workers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salary_production_types: {
+        Row: {
+          created_at: string
+          default_rate_per_kg: number
+          id: string
+          is_active: boolean
+          name: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          default_rate_per_kg?: number
+          id?: string
+          is_active?: boolean
+          name: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          default_rate_per_kg?: number
+          id?: string
+          is_active?: boolean
+          name?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      salary_rates: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          effective_from: string
+          id: string
+          rate: number
+          updated_at: string
+          worker_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          effective_from: string
+          id?: string
+          rate: number
+          updated_at?: string
+          worker_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          effective_from?: string
+          id?: string
+          rate?: number
+          updated_at?: string
+          worker_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salary_rates_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "salary_workers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salary_workers: {
+        Row: {
+          category: string
+          created_at: string
+          created_by: string | null
+          id: string
+          is_active: boolean
+          name: string
+          notes: string | null
+          phone: string | null
+          salary_mode: string
+          updated_at: string
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          notes?: string | null
+          phone?: string | null
+          salary_mode?: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          notes?: string | null
+          phone?: string | null
+          salary_mode?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       sales_entries: {
         Row: {

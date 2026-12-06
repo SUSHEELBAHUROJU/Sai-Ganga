@@ -2,6 +2,11 @@
 
 React + TypeScript + Vite frontend on Supabase (Postgres + Auth), deployed on Vercel — both on their free tiers.
 
+## Tests
+
+- `npm test` — unit tests for the salary calculations (`tests/salary.test.ts` → `src/lib/salary.ts`), on Node's built-in test runner. No extra packages.
+- `npm run test:db` — salary database rules (`supabase/tests/salary_management.test.sql`) run against the linked Supabase project inside a transaction that is always rolled back, so it leaves no data behind.
+
 ## Free-tier limits this app is designed to respect
 
 - **Supabase database**: 500MB storage. Stock is always computed from views/RPCs over entry rows rather than duplicated columns, so growth is roughly linear in entry count, not in derived data.
