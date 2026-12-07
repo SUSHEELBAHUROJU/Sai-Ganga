@@ -113,6 +113,22 @@ begin
   -- Editing a mark is an update of the same row.
   update salary_attendance set status = 'absent' where worker_id = v_dw and att_date = '2026-11-02';
 
+  -- Monthly employees: half days and over duty.
+  insert into salary_attendance (worker_id, att_date, status) values (v_emp, '2026-11-04', 'half_day');
+  insert into salary_attendance (worker_id, att_date, status, over_duty) values (v_emp, '2026-11-05', 'present', true);
+  insert into salary_attendance (worker_id, att_date, status, over_duty) values (v_emp, '2026-11-08', 'weekly_off', true);
+  perform pg_temp.check(
+    (select count(*) from salary_attendance where worker_id = v_emp and over_duty) = 2, 'over duty saved');
+  perform pg_temp.expect_error(
+    format('insert into salary_attendance (worker_id, att_date, status, over_duty) values (%L, %L, %L, true)', v_emp, '2026-11-06', 'absent'),
+    '%absent day cannot have over duty%');
+  perform pg_temp.expect_error(
+    format('insert into salary_attendance (worker_id, att_date, status) values (%L, %L, %L)', v_dw, '2026-11-04', 'half_day'),
+    '%Present or Absent%');
+  perform pg_temp.expect_error(
+    format('insert into salary_attendance (worker_id, att_date, status, over_duty) values (%L, %L, %L, true)', v_dw, '2026-11-04', 'present'),
+    '%monthly employees only%');
+
   -- --------------------------------------------------------------- payments
   perform pg_temp.expect_error(
     format($q$insert into salary_payments (worker_id, paid_on, amount, kind, method, period_start, period_end)

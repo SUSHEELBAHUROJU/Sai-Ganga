@@ -1,7 +1,17 @@
 import type { ReactNode } from 'react'
 import { Check, ChevronLeft, ChevronRight, RotateCcw, Share2, X } from 'lucide-react'
 import { todayISODate } from '../../lib/date'
-import { STATUS_LABEL, monthKey, payWeekFor, shiftMonth, shiftWeek, type AttendanceStatus, type PaymentStatus, type Period } from '../../lib/salary'
+import {
+  monthKey,
+  payWeekFor,
+  shiftMonth,
+  shiftWeek,
+  statusLabel,
+  type AttendanceStatus,
+  type PaymentStatus,
+  type Period,
+  type WorkerCategory,
+} from '../../lib/salary'
 import { formatRupees } from '../../lib/format'
 import { useSharePdf } from '../stock-check/weekUtils'
 import { monthLabel, wageWeekLabel, weekLabel, type WorkerPeriod } from './salaryData'
@@ -133,7 +143,7 @@ export function ToPayHero({
   )
 }
 
-function HeroFigure({ label, value }: { label: string; value: string }) {
+export function HeroFigure({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-xl bg-white/10 px-3 py-2">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-100">{label}</p>
@@ -169,6 +179,21 @@ export function BalanceTag({
   return <Tag amount="Paid" caption="✓ settled" className="text-green-700 dark:text-green-400" />
 }
 
+/**
+ * Right-hand side of a monthly employee's row. They are settled in full each
+ * month, so it says settled or not — never "to pay".
+ */
+export function SettleTag({ payable, paid, pending, status }: { payable: number; paid: number; pending: number; status: PaymentStatus }) {
+  if (status === 'no_work') return <Tag amount="—" caption="no salary" className="text-slate-400" />
+  if (status === 'paid') {
+    return <Tag amount={formatRupees(paid)} caption="✓ settled" className="text-green-700 dark:text-green-400" />
+  }
+  if (status === 'partial') {
+    return <Tag amount={formatRupees(pending)} caption="more to settle" className="text-amber-700 dark:text-amber-400" />
+  }
+  return <Tag amount={formatRupees(payable)} caption="not settled" className="text-slate-800 dark:text-slate-200" />
+}
+
 function Tag({ amount, caption, className }: { amount: string; caption: string; className: string }) {
   return (
     <span className="shrink-0 text-right">
@@ -192,6 +217,7 @@ export function WorkerCard({
   onOpen: () => void
   children?: ReactNode
 }) {
+  const { payment } = row
   const removed = !row.worker.is_active
   return (
     <div
@@ -214,11 +240,11 @@ export function WorkerCard({
           </span>
           <span className="line-clamp-2 block text-sm text-slate-500 dark:text-slate-400">{detail}</span>
         </span>
-        <BalanceTag
-          pending={row.payment.pending}
-          overpaid={row.account ? row.payment.overpaid : 0}
-          status={row.payment.status}
-        />
+        {row.worker.category === 'employee' ? (
+          <SettleTag payable={payment.payable} paid={payment.paid} pending={payment.pending} status={payment.status} />
+        ) : (
+          <BalanceTag pending={payment.pending} overpaid={row.account ? payment.overpaid : 0} status={payment.status} />
+        )}
         <ChevronRight className="h-5 w-5 shrink-0 text-slate-300 dark:text-slate-600" />
       </button>
       {children}
@@ -316,10 +342,12 @@ const STATUS_CLASS: Record<PaymentStatus, string> = {
   no_work: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
 }
 
-export function StatusBadge({ status }: { status: PaymentStatus }) {
+/** Monthly employees read Settled / Not settled; the weekly-paid, Paid / Pending. */
+export function StatusBadge({ status, category = 'operator' }: { status: PaymentStatus; category?: WorkerCategory }) {
+  const tone = category === 'employee' && status === 'pending' ? STATUS_CLASS.no_work : STATUS_CLASS[status]
   return (
-    <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_CLASS[status]}`}>
-      {STATUS_LABEL[status]}
+    <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${tone}`}>
+      {statusLabel(category, status)}
     </span>
   )
 }

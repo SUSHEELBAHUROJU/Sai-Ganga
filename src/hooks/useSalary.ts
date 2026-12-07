@@ -389,17 +389,28 @@ export function useSalaryAttendance(from: string, to: string) {
       const rows = await fetchAll<any>(() =>
         supabase
           .from('salary_attendance')
-          .select('worker_id, att_date, status')
+          .select('worker_id, att_date, status, over_duty')
           .gte('att_date', from)
           .lte('att_date', to)
           .order('att_date'),
       )
-      return rows.map((r) => ({ worker_id: r.worker_id, att_date: r.att_date, status: r.status as AttendanceStatus }))
+      return rows.map((r) => ({
+        worker_id: r.worker_id,
+        att_date: r.att_date,
+        status: r.status as AttendanceStatus,
+        over_duty: Boolean(r.over_duty),
+      }))
     },
   })
 }
 
-export type AttendanceMark = { worker_id: string; att_date: string; status: AttendanceStatus | null }
+export type AttendanceMark = {
+  worker_id: string
+  att_date: string
+  status: AttendanceStatus | null
+  /** Monthly employees: over duty that day. Saved as given — false when left out. */
+  over_duty?: boolean
+}
 
 /**
  * Marks (or clears, with status null) attendance cells. One row per worker
@@ -417,7 +428,12 @@ export function useSetAttendance() {
         const { error } = await supabase
           .from('salary_attendance')
           .upsert(
-            set.map((m) => ({ worker_id: m.worker_id, att_date: m.att_date, status: m.status! })),
+            set.map((m) => ({
+              worker_id: m.worker_id,
+              att_date: m.att_date,
+              status: m.status!,
+              over_duty: m.over_duty ?? false,
+            })),
             { onConflict: 'worker_id,att_date' },
           )
         if (error) throw error
@@ -442,7 +458,10 @@ export function useSetAttendance() {
         )
         for (const m of marks) {
           if (m.status && m.att_date >= from && m.att_date <= to) {
-            next = [...next, { worker_id: m.worker_id, att_date: m.att_date, status: m.status }]
+            next = [
+              ...next,
+              { worker_id: m.worker_id, att_date: m.att_date, status: m.status, over_duty: m.over_duty ?? false },
+            ]
           }
         }
         queryClient.setQueryData(key, next)

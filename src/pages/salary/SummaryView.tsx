@@ -23,7 +23,7 @@ import {
   weekLabel,
   type ConsolidatedGroup,
 } from './salaryData'
-import { Avatar, BalanceTag, MonthNav, SharePdfButton, ToPayHero, WeekNav } from './shared'
+import { Avatar, BalanceTag, MonthNav, SettleTag, SharePdfButton, ToPayHero, WeekNav } from './shared'
 import { inputClass, loadPdf, useSalaryRange } from './salaryHelpers'
 import { workerPath } from './salaryUrl'
 
@@ -192,7 +192,7 @@ export function SummaryView({
                     {formatRupees(sumMoney(groupRows.map((r) => r.pending)))}
                   </span>
                   <span className={`block text-[11px] ${selected ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>
-                    to pay · {groupRows.length}
+                    {group.category === 'employee' ? 'not settled' : 'to pay'} · {groupRows.length}
                   </span>
                 </button>
               )
@@ -239,10 +239,16 @@ export function SummaryView({
                             {r.worker.name}
                           </span>
                           <span className="line-clamp-2 block text-xs text-slate-500 dark:text-slate-400">
-                            {r.work} · earned {formatRupees(r.payable)} · paid {formatRupees(r.paid)}
+                            {s.group.category === 'employee'
+                              ? `${r.work} · salary ${formatRupees(r.payable)}`
+                              : `${r.work} · earned ${formatRupees(r.payable)} · paid ${formatRupees(r.paid)}`}
                           </span>
                         </span>
-                        <BalanceTag pending={r.pending} overpaid={r.overpaid} status={r.status} />
+                        {s.group.category === 'employee' ? (
+                          <SettleTag payable={r.payable} paid={r.paid} pending={r.pending} status={r.status} />
+                        ) : (
+                          <BalanceTag pending={r.pending} overpaid={r.overpaid} status={r.status} />
+                        )}
                       </button>
                     </li>
                   ))}

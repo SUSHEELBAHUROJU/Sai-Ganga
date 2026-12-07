@@ -16,6 +16,7 @@ import {
   payPeriodFor,
   periodPayment,
   rateOn,
+  settlementSplit,
   shiftMonth,
   shiftWeek,
   sumMoney,
@@ -215,7 +216,7 @@ test('employee month, attendance-based: one day’s pay cut per absent day; leav
   assert.equal(r.perDay, 500)
   assert.equal(r.absentDeduction, 1000)
   assert.equal(r.payable, 14000)
-  assert.deepEqual(r.counts, { present: 1, absent: 2, paid_leave: 1, weekly_off: 1, holiday: 1 })
+  assert.deepEqual(r.counts, { present: 1, absent: 2, half_day: 0, paid_leave: 1, weekly_off: 1, holiday: 1 })
 })
 
 test('employee month: deduction rounds to the paisa; salary uses the rate in force on the 1st', () => {
@@ -229,6 +230,49 @@ test('employee month: deduction rounds to the paisa; salary uses the rate in for
   assert.equal(oct.absentDeduction, 322.58) // 10000 / 31
   assert.equal(oct.payable, 9677.42)
   assert.equal(employeeMonth([], rates, '2026-12', 'attendance').payable, 12000)
+})
+
+test('employee month: a half day cuts half a day’s pay; each over duty adds a day’s pay', () => {
+  const att: AttendanceRow[] = [
+    { worker_id: W, att_date: '2026-11-02', status: 'half_day' },
+    { worker_id: W, att_date: '2026-11-03', status: 'half_day' },
+    { worker_id: W, att_date: '2026-11-04', status: 'absent' },
+    { worker_id: W, att_date: '2026-11-05', status: 'present', over_duty: true },
+    { worker_id: W, att_date: '2026-11-08', status: 'weekly_off', over_duty: true },
+    { worker_id: W, att_date: '2026-11-09', status: 'half_day', over_duty: true },
+  ]
+  const rates = [{ effective_from: '2026-11-01', rate: 15000 }]
+  const r = employeeMonth(att, rates, '2026-11', 'attendance')
+  assert.equal(r.counts.half_day, 3)
+  assert.equal(r.overDuty, 3)
+  assert.equal(r.absentDeduction, 500)
+  assert.equal(r.halfDayDeduction, 750) // 3 × 250
+  assert.equal(r.overDutyPay, 1500) // 3 × 500
+  assert.equal(r.payable, 15000 - 500 - 750 + 1500)
+  assert.equal(r.days.find((d) => d.date === '2026-11-08')?.overDuty, true)
+
+  // Fixed salary: nothing is cut, but over duty is still paid.
+  const fixed = employeeMonth(att, rates, '2026-11', 'fixed')
+  assert.equal(fixed.halfDayDeduction, 0)
+  assert.equal(fixed.overDutyPay, 1500)
+  assert.equal(fixed.payable, 16500)
+
+  // Rounded to the paisa line by line: 10000 / 31 / 2 = 161.29.
+  const oct = employeeMonth(
+    [{ worker_id: W, att_date: '2026-10-10', status: 'half_day' }],
+    [{ effective_from: '2026-10-01', rate: 10000 }],
+    '2026-10',
+    'attendance',
+  )
+  assert.equal(oct.halfDayDeduction, 161.29)
+  assert.equal(oct.payable, 9838.71)
+})
+
+test('settling a month: the advance comes off first, the rest is cash', () => {
+  assert.deepEqual(settlementSplit(13750, 10399), { fromAdvance: 10399, cash: 3351 })
+  assert.deepEqual(settlementSplit(5000, 8000), { fromAdvance: 5000, cash: 0 })
+  assert.deepEqual(settlementSplit(5000, 0), { fromAdvance: 0, cash: 5000 })
+  assert.deepEqual(settlementSplit(0, 300), { fromAdvance: 0, cash: 0 })
 })
 
 test('period payment status: pending, partially paid, paid, overpaid, no work', () => {

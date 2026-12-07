@@ -27,11 +27,11 @@ const RATE_LABEL: Record<WorkerCategory, string> = {
 }
 
 const MODES: { value: SalaryMode; label: string; hint: string }[] = [
-  { value: 'fixed', label: 'Fixed salary', hint: 'Full salary every month. Attendance is kept for the record.' },
+  { value: 'fixed', label: 'Fixed salary', hint: 'Full salary every month, plus any over duty. Absent and half days are not cut.' },
   {
     value: 'attendance',
     label: 'By attendance',
-    hint: 'One day’s pay (salary ÷ days in month) is cut for each day Absent. Leave, offs and holidays are paid.',
+    hint: 'One day’s pay (salary ÷ days in month) is cut for each day Absent, half of it for a Half Day; over duty adds a day. Leave, offs and holidays are paid.',
   },
 ]
 

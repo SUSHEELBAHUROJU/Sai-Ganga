@@ -6,27 +6,33 @@ import { todayISODate } from '../../lib/date'
 import { formatRupees } from '../../lib/format'
 import { ATTENDANCE_LABEL, ATTENDANCE_SHORT, monthKey, monthPeriod, type AttendanceStatus } from '../../lib/salary'
 import { useToast } from '../../lib/toast'
-import { BalanceCard, PayButton, PaySheet, PaymentsCard, type PayingState } from './WorkerMoney'
+import { PayButton, PaySheet, PaymentsCard, SettleCard, type PayingState } from './WorkerMoney'
 import { monthLabel, payPeriodLabel, summarizeWorkerPeriod } from './salaryData'
 import { SectionCard } from './shared'
 import { useSalaryRange } from './salaryHelpers'
 
-const STATUSES: AttendanceStatus[] = ['present', 'absent', 'paid_leave', 'weekly_off', 'holiday']
+const STATUSES: AttendanceStatus[] = ['present', 'absent', 'half_day', 'paid_leave', 'weekly_off', 'holiday']
 
 const STATUS_CELL: Record<AttendanceStatus, string> = {
   present: 'bg-green-600 border-green-600 text-white',
   absent: 'bg-red-500 border-red-500 text-white',
+  half_day: 'bg-amber-500 border-amber-500 text-white',
   paid_leave: 'bg-sky-500 border-sky-500 text-white',
   weekly_off: 'bg-slate-500 border-slate-500 text-white',
   holiday: 'bg-purple-500 border-purple-500 text-white',
 }
 
+/** What a tap paints: an attendance mark, or over duty on top of the day's mark. */
+type Brush = AttendanceStatus | 'over_duty'
+
 /**
- * An employee's month: the balance, a calendar to mark attendance, how the
- * salary works out, payments, and Pay at the bottom.
+ * An employee's month: the salary and whether it's settled, a calendar to
+ * mark attendance, how the salary works out, payments, and Settle at the
+ * bottom.
  *
- * Marking: pick a status, then tap days to paint it; tapping a day already
- * in that status clears it.
+ * Marking: pick a mark, then tap days to paint it; tapping a day already
+ * in that mark clears it. Over Duty is added on top of a day's mark (an
+ * unmarked day becomes Present) and tapped again to take it off.
  */
 export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month: string }) {
   const today = todayISODate()
@@ -34,13 +40,13 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
   const { data, isLoading } = useSalaryRange(period.start, period.end)
   const setAttendance = useSetAttendance()
   const { showToast } = useToast()
-  const [brush, setBrush] = useState<AttendanceStatus>('present')
+  const [brush, setBrush] = useState<Brush>('present')
   const [paying, setPaying] = useState<PayingState>(null)
 
   const summary = useMemo(() => (data ? summarizeWorkerPeriod(worker, period, data) : null), [data, worker, period])
   const periodLabel = payPeriodLabel('employee', period)
 
-  function save(changes: { att_date: string; status: AttendanceStatus | null }[]) {
+  function save(changes: { att_date: string; status: AttendanceStatus | null; over_duty?: boolean }[]) {
     if (changes.length === 0) return
     setAttendance.mutate(
       changes.map((c) => ({ ...c, worker_id: worker.id })),
@@ -50,6 +56,17 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
 
   if (isLoading || !summary || !summary.employee || !data) return <LoadingState />
   const emp = summary.employee
+
+  /** One tap on a day with the chosen brush. */
+  function paint(d: (typeof emp.days)[number]) {
+    if (brush === 'over_duty') {
+      if (d.status === 'absent') return showToast('Absent that day — change the mark before adding over duty', 'error')
+      return save([{ att_date: d.date, status: d.status ?? 'present', over_duty: !d.overDuty }])
+    }
+    if (d.status === brush) return save([{ att_date: d.date, status: null }])
+    // Over duty stays with the day when its mark changes — unless it's now absent.
+    save([{ att_date: d.date, status: brush, over_duty: brush !== 'absent' && d.overDuty }])
+  }
 
   function markSundaysOff() {
     const changes = emp.days
@@ -73,13 +90,13 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
 
   return (
     <>
-      <BalanceCard summary={summary} data={data} periodWord="month" onAdvance={() => setPaying('advance')} />
+      <SettleCard summary={summary} data={data} monthText={monthLabel(month)} onAdvance={() => setPaying('advance')} />
 
       <SectionCard title="Attendance">
         <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
           1. Choose a mark &nbsp;2. Tap the days. Tap a day again to clear it.
         </p>
-        <div className="mb-3 grid grid-cols-3 gap-1.5">
+        <div className="mb-1.5 grid grid-cols-3 gap-1.5">
           {STATUSES.map((s) => (
             <button
               key={s}
@@ -96,6 +113,19 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => setBrush('over_duty')}
+          aria-pressed={brush === 'over_duty'}
+          className={`mb-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-2 px-2 text-xs font-bold ${
+            brush === 'over_duty'
+              ? 'border-indigo-600 bg-indigo-600 text-white'
+              : 'border-indigo-200 bg-white text-indigo-700 dark:border-indigo-900 dark:bg-slate-900 dark:text-indigo-300'
+          }`}
+        >
+          <span className="rounded bg-indigo-100 px-1 text-[10px] text-indigo-800">OD</span>
+          + Over Duty — one extra day’s pay
+        </button>
         <div className="grid grid-cols-7 gap-1 text-center">
           {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
             <span key={i} className="text-[11px] font-bold text-slate-500">
@@ -110,9 +140,9 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
               key={d.date}
               type="button"
               disabled={d.date > today}
-              onClick={() => save([{ att_date: d.date, status: d.status === brush ? null : brush }])}
-              aria-label={`${d.date}: ${d.status ? ATTENDANCE_LABEL[d.status] : 'not marked'}`}
-              className={`flex h-12 flex-col items-center justify-center rounded-lg border text-sm font-bold disabled:opacity-25 ${
+              onClick={() => paint(d)}
+              aria-label={`${d.date}: ${d.status ? ATTENDANCE_LABEL[d.status] : 'not marked'}${d.overDuty ? ', over duty' : ''}`}
+              className={`relative flex h-12 flex-col items-center justify-center rounded-lg border text-sm font-bold disabled:opacity-25 ${
                 d.status
                   ? STATUS_CELL[d.status]
                   : `border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 ${
@@ -122,6 +152,11 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
             >
               <span>{Number(d.date.slice(8))}</span>
               <span className="text-[10px] font-semibold leading-none">{d.status ? ATTENDANCE_SHORT[d.status] : ''}</span>
+              {d.overDuty && (
+                <span className="absolute -right-1 -top-1.5 rounded-full bg-indigo-600 px-1 text-[9px] font-bold leading-[14px] text-white ring-2 ring-white dark:ring-slate-900">
+                  OD
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -151,6 +186,12 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
               <span className="tabular-nums">{emp.counts[s]} {emp.counts[s] === 1 ? 'day' : 'days'}</span>
             </li>
           ))}
+          {emp.overDuty > 0 && (
+            <li className="flex justify-between">
+              <span className="text-slate-600 dark:text-slate-300">Over duty</span>
+              <span className="tabular-nums">{emp.overDuty}</span>
+            </li>
+          )}
           {emp.unmarked > 0 && (
             <li className="flex justify-between text-slate-400">
               <span>Not marked</span>
@@ -162,25 +203,43 @@ export function EmployeeDetail({ worker, month }: { worker: SalaryWorker; month:
             <span className="tabular-nums">{formatRupees(emp.monthlySalary)}</span>
           </li>
           {emp.mode === 'attendance' ? (
-            <li className="flex justify-between text-red-600 dark:text-red-400">
-              <span>
-                Less {emp.counts.absent} absent × {formatRupees(emp.perDay)}
-              </span>
-              <span className="tabular-nums">−{formatRupees(emp.absentDeduction)}</span>
-            </li>
+            <>
+              <li className="flex justify-between text-red-600 dark:text-red-400">
+                <span>
+                  Less {emp.counts.absent} absent × {formatRupees(emp.perDay)}
+                </span>
+                <span className="tabular-nums">−{formatRupees(emp.absentDeduction)}</span>
+              </li>
+              {emp.counts.half_day > 0 && (
+                <li className="flex justify-between text-red-600 dark:text-red-400">
+                  <span>
+                    Less {emp.counts.half_day} half {emp.counts.half_day === 1 ? 'day' : 'days'} × ½ day
+                  </span>
+                  <span className="tabular-nums">−{formatRupees(emp.halfDayDeduction)}</span>
+                </li>
+              )}
+            </>
           ) : (
-            <li className="text-xs text-slate-500 dark:text-slate-400">Fixed salary — paid in full.</li>
+            <li className="text-xs text-slate-500 dark:text-slate-400">Fixed salary — absent and half days are not cut.</li>
+          )}
+          {emp.overDuty > 0 && (
+            <li className="flex justify-between text-indigo-700 dark:text-indigo-300">
+              <span>
+                Add {emp.overDuty} over duty × {formatRupees(emp.perDay)}
+              </span>
+              <span className="tabular-nums">+{formatRupees(emp.overDutyPay)}</span>
+            </li>
           )}
           <li className="flex justify-between border-t border-slate-200 pt-1 font-bold dark:border-slate-700">
             <span>Salary for {monthLabel(month)}</span>
             <span className="tabular-nums">{formatRupees(emp.payable)}</span>
           </li>
         </ul>
-        {emp.mode === 'attendance' && (
-          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            One day’s pay = {formatRupees(emp.monthlySalary)} ÷ {emp.daysInMonth} days. Only absent days are cut.
-          </p>
-        )}
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          One day’s pay = {formatRupees(emp.monthlySalary)} ÷ {emp.daysInMonth} days.
+          {emp.mode === 'attendance' ? ' Absent cuts a day, half day cuts half.' : ''} Each over duty adds a day. Settled
+          in full every month — nothing carries over.
+        </p>
       </SectionCard>
 
       <PaymentsCard summary={summary} period={period} periodLabel={periodLabel} data={data} />

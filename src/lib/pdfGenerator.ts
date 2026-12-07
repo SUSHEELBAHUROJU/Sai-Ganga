@@ -51,6 +51,7 @@ const ROW_ALT_BG: Rgb = [243, 246, 250]
 const BORDER_GRAY: Rgb = [214, 222, 233]
 
 const GREEN: Rgb = [21, 128, 61]
+const AMBER: Rgb = [180, 83, 9]
 
 function drawLogo(doc: jsPDF, x: number, y: number, width: number): number {
   const height = width * LOGO_ASPECT
@@ -2375,7 +2376,7 @@ export type EmployeeSalaryReport = SalaryTotals & {
   kind: 'employee'
   name: string
   periodLabel: string
-  days: { date: string; status: string }[]
+  days: { date: string; status: string; overDuty: boolean }[]
   counts: { label: string; days: number }[]
   mode: 'fixed' | 'attendance'
   monthlySalary: number
@@ -2383,6 +2384,12 @@ export type EmployeeSalaryReport = SalaryTotals & {
   perDay: number
   absentDays: number
   absentDeduction: number
+  halfDays: number
+  halfDayDeduction: number
+  overDutyDays: number
+  overDutyPay: number
+  /** Not yet settled: the advance that will come off when it is. */
+  advanceToDeduct: number
 }
 
 export type SalaryWorkerReport = OperatorSalaryReport | DailyWageSalaryReport | EmployeeSalaryReport
@@ -2391,7 +2398,17 @@ export type SalaryConsolidatedReport = {
   periodLabel: string
   sections: {
     title: string
-    rows: { name: string; work: string; payable: number; paid: number; pending: number; status: string }[]
+    /** Monthly staff: settled each month, so shown as settled / not settled rather than pending. */
+    settled?: boolean
+    rows: {
+      name: string
+      work: string
+      payable: number
+      paid: number
+      fromAdvance: number
+      pending: number
+      status: string
+    }[]
   }[]
   cashPaidOut: number
   advanceOutstanding: number
@@ -2413,10 +2430,25 @@ const SALARY_PARTY: Record<SalaryWorkerReport['kind'], string> = {
 const weekdayOf = (iso: string) => WEEKDAY_NAMES[new Date(`${iso}T00:00:00`).getDay()].slice(0, 3)
 
 const attendanceColor = (cell: string): Rgb | undefined =>
-  cell === 'Absent' ? RED : cell === 'Present' ? GREEN : cell === 'Not marked' ? MUTED_TEXT : undefined
+  cell === 'Absent'
+    ? RED
+    : cell.startsWith('Present')
+      ? GREEN
+      : cell.startsWith('Half Day')
+        ? AMBER
+        : cell === 'Not marked'
+          ? MUTED_TEXT
+          : undefined
+
 
 const statusColor = (cell: string): Rgb | undefined =>
-  cell === 'Paid' ? GREEN : cell === 'Pending' || cell === 'Partially Paid' ? RED : MUTED_TEXT
+  cell === 'Paid' || cell === 'Settled'
+    ? GREEN
+    : cell === 'Pending' || cell === 'Partially Paid'
+      ? RED
+      : cell === 'Part settled'
+        ? DARK_TEXT
+        : MUTED_TEXT
 
 function drawSalaryPeriods(doc: jsPDF, y: number, periods: SalaryReportPeriod[]): number {
   y = drawSectionTitle(doc, y, 'Pay Periods')
@@ -2484,15 +2516,99 @@ function drawSalaryPayments(
   )
 }
 
-function drawSalarySummary(doc: jsPDF, y: number, r: SalaryWorkerReport, earned: { label: string; value: number }[]) {
-  const rows = [
-    ...earned.map((e) => ({ label: e.label, value: rs(e.value) })),
-    { label: 'Total salary', value: rs(r.payable) },
-    { label: r.fromAdvance > 0 ? `Paid (incl. Rs. ${money(r.fromAdvance)} from advance)` : 'Paid', value: rs(r.paid) },
-  ]
-  if (r.overpaid > 0) rows.push({ label: 'Paid more than earned', value: rs(r.overpaid) })
-  if (r.advanceOutstanding > 0) rows.push({ label: 'Advance not yet adjusted', value: rs(r.advanceOutstanding) })
-  return drawSummaryBlock(doc, y, rows, { label: 'PENDING', value: rs(r.pending) })
+/**
+ * A monthly employee's salary worked out, then how it was settled. They are
+ * settled in full each month — nothing is carried over — so this shows what
+ * they received, never a pending balance.
+ */
+function drawEmployeeSettlement(doc: jsPDF, y: number, r: EmployeeSalaryReport): number {
+  const minus = (v: number) => `- ${rs(v)}`
+  const rows = [{ label: 'Monthly salary', value: rs(r.monthlySalary) }]
+  if (r.absentDeduction > 0) {
+    rows.push({ label: `Less ${r.absentDays} ${r.absentDays === 1 ? 'day' : 'days'} absent`, value: minus(r.absentDeduction) })
+  }
+  if (r.halfDayDeduction > 0) {
+    rows.push({ label: `Less ${r.halfDays} half ${r.halfDays === 1 ? 'day' : 'days'}`, value: minus(r.halfDayDeduction) })
+  }
+  if (r.overDutyPay > 0) {
+    rows.push({ label: `Add ${r.overDutyDays} over duty`, value: `+ ${rs(r.overDutyPay)}` })
+  }
+  const settled = r.paid > 0
+  if (settled) {
+    rows.push({ label: 'Salary for the month', value: rs(r.payable) })
+    if (r.fromAdvance > 0) rows.push({ label: 'Taken from advance', value: minus(r.fromAdvance) })
+    const cash = sumOf([r.paid, -r.fromAdvance])
+    if (r.advanceOutstanding > 0) rows.push({ label: 'Advance still with employee', value: rs(r.advanceOutstanding) })
+    return drawSummaryBlock(doc, y, rows, { label: 'RECEIVED IN HAND', value: rs(cash) })
+  }
+  if (r.advanceToDeduct > 0) {
+    rows.push({ label: 'Salary for the month', value: rs(r.payable) })
+    rows.push({ label: 'Advance to deduct', value: minus(r.advanceToDeduct) })
+    return drawSummaryBlock(doc, y, rows, { label: 'NET SALARY', value: rs(sumOf([r.payable, -r.advanceToDeduct])) })
+  }
+  return drawSummaryBlock(doc, y, rows, { label: 'SALARY FOR THE MONTH', value: rs(r.payable) })
+}
+
+/** Short text for a calendar cell. */
+const GRID_STATUS: Record<string, string> = {
+  Present: 'Present',
+  Absent: 'Absent',
+  'Half Day': 'Half Day',
+  'Paid Leave': 'Leave',
+  'Weekly Off': 'Week Off',
+  Holiday: 'Holiday',
+  'Not marked': '-',
+}
+
+/**
+ * A month as a Monday-first calendar: each day's mark, and "+ Over duty"
+ * under it. Far shorter than a row per day, so the slip keeps to one page.
+ */
+function drawMonthGrid(doc: jsPDF, startY: number, days: { date: string; status: string; overDuty: boolean }[]): number {
+  if (days.length === 0) return startY
+  const headH = 6
+  const cellH = 10.5
+  const cellW = REPORT_W / 7
+  const lead = (new Date(`${days[0].date}T00:00:00`).getDay() + 6) % 7
+  const weeks = Math.ceil((lead + days.length) / 7)
+  let y = ensureSpace(doc, startY, headH + weeks * cellH + 2)
+  const x0 = REPORT_MARGIN
+
+  doc.setFillColor(...NAVY)
+  doc.rect(x0, y, REPORT_W, headH, 'F')
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(7.6)
+  doc.setTextColor(255, 255, 255)
+  ;['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].forEach((d, i) =>
+    doc.text(d, x0 + i * cellW + cellW / 2, y + 4.2, { align: 'center' }),
+  )
+  y += headH
+
+  days.forEach((d, i) => {
+    const slot = lead + i
+    const cx = x0 + (slot % 7) * cellW
+    const cy = y + Math.floor(slot / 7) * cellH
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.8)
+    doc.setTextColor(...MUTED_TEXT)
+    doc.text(String(Number(d.date.slice(8))), cx + 1.6, cy + 3.2)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8)
+    doc.setTextColor(...(attendanceColor(d.status) ?? DARK_TEXT))
+    doc.text(GRID_STATUS[d.status] ?? d.status, cx + cellW / 2, cy + (d.overDuty ? 5.6 : 6.8), { align: 'center' })
+    if (d.overDuty) {
+      doc.setFontSize(6.8)
+      doc.setTextColor(...NAVY)
+      doc.text('+ Over duty', cx + cellW / 2, cy + 9, { align: 'center' })
+    }
+  })
+
+  doc.setDrawColor(...BORDER_GRAY)
+  doc.setLineWidth(0.2)
+  doc.rect(x0, y, REPORT_W, weeks * cellH, 'S')
+  for (let c = 1; c < 7; c++) doc.line(x0 + c * cellW, y, x0 + c * cellW, y + weeks * cellH)
+  for (let w = 1; w < weeks; w++) doc.line(x0, y + w * cellH, x0 + REPORT_W, y + w * cellH)
+  return y + weeks * cellH
 }
 
 /** One worker's section: who, the saved records, the calculation and the payments. */
@@ -2594,66 +2710,47 @@ function drawSalaryWorker(doc: jsPDF, startY: number, r: SalaryWorkerReport): nu
     // Paid in cash on the Saturday: the payments below are what was received.
     return drawSalaryPayments(doc, y, r.payments, 'RECEIVED')
   } else {
+    const extras = [
+      r.halfDays ? `${r.halfDays} half ${r.halfDays === 1 ? 'day' : 'days'}` : '',
+      r.overDutyDays ? `${r.overDutyDays} over duty` : '',
+    ].filter(Boolean)
     y = drawKeyFigures(doc, y, [
       { label: 'Monthly salary', value: rs(r.monthlySalary), tone: 'gray' },
-      { label: 'Payable', value: rs(r.payable) },
-      { label: 'Paid', value: rs(r.paid), tone: 'green' },
-      { label: 'Pending', value: rs(r.pending), tone: r.pending > 0 ? 'red' : 'gray' },
+      { label: 'Salary for the month', value: rs(r.payable), note: extras.join(' · ') || undefined },
+      r.paid > 0
+        ? { label: 'Settled', value: rs(r.paid), tone: 'green', note: r.fromAdvance > 0 ? `incl. Rs. ${money(r.fromAdvance)} from advance` : undefined }
+        : { label: 'Settled', value: 'Not yet', tone: 'gray' },
     ])
     y = drawSectionTitle(doc, y, 'Monthly Attendance')
-    // Two half-month columns side by side keep a whole month on one page.
-    const half = Math.ceil(r.days.length / 2)
-    const rows = r.days.slice(0, half).map((d, i) => {
-      const e = r.days[half + i]
-      return [
-        reportDate(d.date),
-        weekdayOf(d.date),
-        d.status,
-        e ? reportDate(e.date) : '',
-        e ? weekdayOf(e.date) : '',
-        e?.status ?? '',
-      ]
-    })
-    y = drawReportTable(
-      doc,
-      y,
-      [
-        { header: 'DATE', x: 2 },
-        { header: 'DAY', x: 24 },
-        { header: 'STATUS', x: 38, color: attendanceColor },
-        { header: 'DATE', x: 95 },
-        { header: 'DAY', x: 117 },
-        { header: 'STATUS', x: 131, color: attendanceColor },
-      ],
-      rows,
-      'No days.',
+    y = drawMonthGrid(doc, y, r.days)
+    // The month's counts on one line, so the slip stays on one page.
+    doc.setFillColor(...BAND_BG)
+    doc.rect(REPORT_MARGIN, y + 1, REPORT_W, 7.5, 'F')
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8.2)
+    doc.setTextColor(...DARK_TEXT)
+    doc.text(
+      fitToWidth(
+        doc,
+        [...r.counts.filter((c) => c.days > 0).map((c) => `${c.label}: ${c.days}`), `Days in month: ${r.daysInMonth}`].join('   |   '),
+        REPORT_W - 6,
+      ),
+      REPORT_MARGIN + 3,
+      y + 6,
     )
-    y = drawSectionTitle(doc, y, 'Attendance Summary')
-    y = drawReportTable(
-      doc,
-      y,
-      [
-        { header: 'STATUS', x: 2, width: 100 },
-        { header: 'DAYS', x: 184, align: 'right', bold: true },
-      ],
-      r.counts.map((c) => [c.label, String(c.days)]),
-      '',
-      ['DAYS IN MONTH', String(r.daysInMonth)],
-    )
+    y += 10
     y = drawNote(
       doc,
       y,
-      r.mode === 'fixed'
-        ? 'Fixed monthly salary — paid in full; attendance is kept for the record.'
-        : `Attendance-based — one day's pay (Rs. ${money(r.monthlySalary)} / ${r.daysInMonth} days = Rs. ${money(r.perDay)}) is cut for each day absent. Paid leave, weekly offs, holidays and unmarked days are paid.`,
+      `One day's pay = Rs. ${money(r.monthlySalary)} / ${r.daysInMonth} days = Rs. ${money(r.perDay)}. ` +
+        (r.mode === 'fixed'
+          ? 'Fixed monthly salary - absent days and half days are not cut. '
+          : 'A full day is cut for each day absent and half a day for each half day; paid leave, weekly offs and holidays are paid. ') +
+        'Each over duty adds one day\'s pay. Salary is settled every month; nothing is carried forward.',
     )
-    y = drawSalarySummary(doc, y, r, [
-      { label: 'Monthly salary', value: r.monthlySalary },
-      ...(r.absentDeduction > 0 ? [{ label: `Less ${r.absentDays} days absent`, value: -r.absentDeduction }] : []),
-    ])
+    y = drawEmployeeSettlement(doc, y, r)
+    return drawSalaryPayments(doc, y, r.payments, 'SETTLED')
   }
-
-  return drawSalaryPayments(doc, y, r.payments)
 }
 
 /** The two copies of a wage slip or register: one kept, one given to the workers. */
@@ -2828,16 +2925,25 @@ export function generateSalaryConsolidatedDoc(report: SalaryConsolidatedReport):
   const all = report.sections.flatMap((s) => s.rows)
   const payable = sumOf(all.map((r) => r.payable))
   const paid = sumOf(all.map((r) => r.paid))
-  const pending = sumOf(all.map((r) => r.pending))
+  // Monthly staff carry nothing over: their month is settled or not yet, never "pending".
+  const pending = sumOf(report.sections.filter((s) => !s.settled).flatMap((s) => s.rows.map((r) => r.pending)))
+  const notSettled = sumOf(report.sections.filter((s) => s.settled).flatMap((s) => s.rows.map((r) => r.pending)))
+  const onlyMonthly = report.sections.length > 0 && report.sections.every((s) => s.settled)
   y = drawKeyFigures(doc, y, [
     { label: 'Total salary', value: rs(payable) },
-    { label: 'Paid', value: rs(paid), tone: 'green' },
-    { label: 'Pending', value: rs(pending), tone: pending > 0 ? 'red' : 'gray' },
+    { label: onlyMonthly ? 'Settled' : 'Paid', value: rs(paid), tone: 'green' },
+    onlyMonthly
+      ? { label: 'Not settled yet', value: rs(notSettled), tone: 'gray' }
+      : { label: 'Pending', value: rs(pending), tone: pending > 0 ? 'red' : 'gray' },
     { label: 'Cash paid out', value: rs(report.cashPaidOut), tone: 'gray', note: 'salary + advances, by paid date' },
   ])
 
   for (const section of report.sections) {
     y = drawSectionTitle(doc, y, section.title)
+    if (section.settled) {
+      y = drawSettledSection(doc, y, section.rows)
+      continue
+    }
     y = drawReportTable(
       doc,
       y,
@@ -2880,10 +2986,13 @@ export function generateSalaryConsolidatedDoc(report: SalaryConsolidatedReport):
     [
       ...report.sections.map((s) => ({ label: s.title, value: rs(sumOf(s.rows.map((r) => r.payable))) })),
       { label: 'Grand total salary', value: rs(payable) },
-      { label: 'Paid', value: rs(paid) },
+      { label: onlyMonthly ? 'Settled' : 'Paid', value: rs(paid) },
       ...(report.advanceOutstanding > 0 ? [{ label: 'Advances not yet adjusted', value: rs(report.advanceOutstanding) }] : []),
+      ...(notSettled > 0 && !onlyMonthly ? [{ label: 'Monthly salary not settled yet', value: rs(notSettled) }] : []),
     ],
-    { label: 'GRAND PENDING', value: rs(pending) },
+    onlyMonthly
+      ? { label: 'SETTLED', value: rs(paid) }
+      : { label: 'GRAND PENDING', value: rs(pending) },
   )
 
   for (const worker of report.workers) {
@@ -2892,6 +3001,49 @@ export function generateSalaryConsolidatedDoc(report: SalaryConsolidatedReport):
   }
 
   return finishReport(doc)
+}
+
+/** Monthly staff: the month's salary, how it was settled, and whether it has been. */
+function drawSettledSection(
+  doc: jsPDF,
+  y: number,
+  rows: SalaryConsolidatedReport['sections'][number]['rows'],
+): number {
+  const cash = (r: (typeof rows)[number]) => sumOf([r.paid, -r.fromAdvance])
+  return drawReportTable(
+    doc,
+    y,
+    [
+      { header: 'S.NO', x: 2 },
+      { header: 'NAME', x: 14, width: 44 },
+      { header: 'ATTENDANCE', x: 60, width: 40 },
+      { header: 'SALARY', x: 120, align: 'right' },
+      { header: 'FROM ADVANCE', x: 144, align: 'right' },
+      { header: 'IN HAND', x: 164, align: 'right', color: () => GREEN },
+      { header: 'STATUS', x: 166, width: 20, color: statusColor },
+    ],
+    rows.map((r, i) => [
+      String(i + 1),
+      r.name,
+      r.work,
+      money(r.payable),
+      money(r.fromAdvance),
+      money(cash(r)),
+      r.status,
+    ]),
+    'No one in this period.',
+    rows.length
+      ? [
+          '',
+          'TOTAL',
+          '',
+          money(sumOf(rows.map((r) => r.payable))),
+          money(sumOf(rows.map((r) => r.fromAdvance))),
+          money(sumOf(rows.map(cash))),
+          '',
+        ]
+      : undefined,
+  )
 }
 
 export function generateSalaryConsolidatedBlob(report: SalaryConsolidatedReport) {

@@ -7,8 +7,11 @@
  * the saved records:
  *   operator   — Σ production lines (kg × rate per kg) + Σ extra daily wages, per Mon–Sun week
  *   daily_wage — Σ daily rate for each day marked Present, per Sun–Sat week (paid Saturday)
- *   employee   — monthly salary; in 'attendance' mode less one day's pay
- *                (salary ÷ days in month) for each day marked Absent
+ *   employee   — monthly salary, settled in full each month (no carry
+ *                forward). In 'attendance' mode less one day's pay
+ *                (salary ÷ days in month) for each day Absent and half of
+ *                it for each Half Day; in either mode plus one day's pay for
+ *                each Over Duty
  *
  * Money is added up in whole paise (integers), never as floating rupees, so
  * a column of amounts always totals to the paisa.
@@ -18,7 +21,7 @@
 
 export type WorkerCategory = 'operator' | 'daily_wage' | 'employee'
 export type SalaryMode = 'fixed' | 'attendance'
-export type AttendanceStatus = 'present' | 'absent' | 'paid_leave' | 'weekly_off' | 'holiday'
+export type AttendanceStatus = 'present' | 'absent' | 'half_day' | 'paid_leave' | 'weekly_off' | 'holiday'
 export type PaymentKind = 'salary' | 'advance'
 export type PaymentMethod = 'cash' | 'upi' | 'bank' | 'advance_adjust'
 export type PaymentStatus = 'no_work' | 'pending' | 'partial' | 'paid'
@@ -47,7 +50,13 @@ export type ExtraWage = {
   description: string | null
 }
 
-export type AttendanceRow = { worker_id: string; att_date: string; status: AttendanceStatus }
+export type AttendanceRow = {
+  worker_id: string
+  att_date: string
+  status: AttendanceStatus
+  /** Monthly employees: an extra duty that day, paid one more day's pay. */
+  over_duty?: boolean
+}
 
 export type SalaryPayment = {
   id: string
@@ -73,6 +82,7 @@ export const CATEGORY_LABEL: Record<WorkerCategory, string> = {
 export const ATTENDANCE_LABEL: Record<AttendanceStatus, string> = {
   present: 'Present',
   absent: 'Absent',
+  half_day: 'Half Day',
   paid_leave: 'Paid Leave',
   weekly_off: 'Weekly Off',
   holiday: 'Holiday',
@@ -82,6 +92,7 @@ export const ATTENDANCE_LABEL: Record<AttendanceStatus, string> = {
 export const ATTENDANCE_SHORT: Record<AttendanceStatus, string> = {
   present: 'P',
   absent: 'A',
+  half_day: '½',
   paid_leave: 'L',
   weekly_off: 'W',
   holiday: 'H',
@@ -100,6 +111,17 @@ export const STATUS_LABEL: Record<PaymentStatus, string> = {
   partial: 'Partially Paid',
   paid: 'Paid',
 }
+
+/** Monthly staff are settled once a month, nothing carried over — so "settled", not "pending". */
+export const SETTLE_LABEL: Record<PaymentStatus, string> = {
+  no_work: 'No salary',
+  pending: 'Not settled',
+  partial: 'Part settled',
+  paid: 'Settled',
+}
+
+export const statusLabel = (category: WorkerCategory, status: PaymentStatus) =>
+  (category === 'employee' ? SETTLE_LABEL : STATUS_LABEL)[status]
 
 /* ------------------------------------------------------------------ money */
 
@@ -348,15 +370,21 @@ export function dailyWagePeriod(attendance: AttendanceRow[], rates: RateRow[], p
 }
 
 export type EmployeeMonth = {
-  days: { date: string; status: AttendanceStatus | null }[]
+  days: { date: string; status: AttendanceStatus | null; overDuty: boolean }[]
   counts: Record<AttendanceStatus, number>
   unmarked: number
+  /** Days with an over duty. */
+  overDuty: number
   daysInMonth: number
   monthlySalary: number
   /** One day's pay: monthly salary ÷ days in the month. */
   perDay: number
   /** Cut for days absent — zero in 'fixed' mode. */
   absentDeduction: number
+  /** Cut for half days (half a day's pay each) — zero in 'fixed' mode. */
+  halfDayDeduction: number
+  /** One day's pay per over duty, in either mode. */
+  overDutyPay: number
   payable: number
   mode: SalaryMode
 }
@@ -368,30 +396,58 @@ export function employeeMonth(
   mode: SalaryMode,
 ): EmployeeMonth {
   const period = monthPeriod(month)
-  const marks = new Map(attendance.map((a) => [a.att_date, a.status]))
-  const counts: Record<AttendanceStatus, number> = { present: 0, absent: 0, paid_leave: 0, weekly_off: 0, holiday: 0 }
+  const marks = new Map(attendance.map((a) => [a.att_date, a]))
+  const counts: Record<AttendanceStatus, number> = {
+    present: 0,
+    absent: 0,
+    half_day: 0,
+    paid_leave: 0,
+    weekly_off: 0,
+    holiday: 0,
+  }
   let unmarked = 0
+  let overDuty = 0
   const days = periodDates(period).map((date) => {
-    const status = marks.get(date) ?? null
+    const mark = marks.get(date)
+    const status = mark?.status ?? null
+    const od = Boolean(mark?.over_duty)
     if (status) counts[status]++
     else unmarked++
-    return { date, status }
+    if (od) overDuty++
+    return { date, status, overDuty: od }
   })
 
   const total = days.length
   const salaryPaise = toPaise(rateOn(rates, period.start) ?? 0)
-  const deductionPaise = mode === 'attendance' ? Math.round((salaryPaise * counts.absent) / total) : 0
+  // Each line is rounded to the paisa on its own, so the lines shown always add up.
+  const cuts = mode === 'attendance'
+  const absentPaise = cuts ? Math.round((salaryPaise * counts.absent) / total) : 0
+  const halfPaise = cuts ? Math.round((salaryPaise * counts.half_day) / (2 * total)) : 0
+  const overDutyPaise = Math.round((salaryPaise * overDuty) / total)
   return {
     days,
     counts,
     unmarked,
+    overDuty,
     daysInMonth: total,
     monthlySalary: fromPaise(salaryPaise),
     perDay: fromPaise(Math.round(salaryPaise / total)),
-    absentDeduction: fromPaise(deductionPaise),
-    payable: fromPaise(Math.max(0, salaryPaise - deductionPaise)),
+    absentDeduction: fromPaise(absentPaise),
+    halfDayDeduction: fromPaise(halfPaise),
+    overDutyPay: fromPaise(overDutyPaise),
+    payable: fromPaise(Math.max(0, salaryPaise - absentPaise - halfPaise + overDutyPaise)),
     mode,
   }
+}
+
+/**
+ * Settling a month: the advance still with the employee comes off first (as
+ * much as the salary covers), the rest is handed over.
+ */
+export function settlementSplit(toSettle: number, advanceLeft: number): { fromAdvance: number; cash: number } {
+  const due = Math.max(0, toPaise(toSettle))
+  const adv = Math.min(Math.max(0, toPaise(advanceLeft)), due)
+  return { fromAdvance: fromPaise(adv), cash: fromPaise(due - adv) }
 }
 
 /* --------------------------------------------------------------- payments */

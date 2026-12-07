@@ -834,6 +834,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: string
+          over_duty: boolean
           status: string
           updated_at: string
           worker_id: string
@@ -843,6 +844,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          over_duty?: boolean
           status: string
           updated_at?: string
           worker_id: string
@@ -852,6 +854,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          over_duty?: boolean
           status?: string
           updated_at?: string
           worker_id?: string

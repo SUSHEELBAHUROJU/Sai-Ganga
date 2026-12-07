@@ -106,8 +106,9 @@ export function WorkerHistoryModal({
                         {payPeriodLabel(worker.category, r.period)}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {r.workText} · {formatRupees(r.payment.payable)} · paid {formatRupees(r.payment.paid)}
-                        {r.payment.pending > 0 && (
+                        {r.workText} · {formatRupees(r.payment.payable)} · {worker.category === 'employee' ? 'settled' : 'paid'}{' '}
+                        {formatRupees(r.payment.paid)}
+                        {r.payment.pending > 0 && worker.category !== 'employee' && (
                           <span className="font-semibold text-red-600 dark:text-red-400">
                             {' '}
                             · {formatRupees(r.payment.pending)} {r.account ? 'to carry' : 'pending'}
@@ -121,7 +122,7 @@ export function WorkerHistoryModal({
                         )}
                       </p>
                     </div>
-                    <StatusBadge status={r.payment.status} />
+                    <StatusBadge status={r.payment.status} category={worker.category} />
                     <SharePdfButton
                       compact
                       label={`Share ${payPeriodLabel(worker.category, r.period)} PDF`}

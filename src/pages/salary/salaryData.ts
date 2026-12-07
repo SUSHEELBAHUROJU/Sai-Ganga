@@ -1,7 +1,8 @@
 import {
   ATTENDANCE_LABEL,
   METHOD_LABEL,
-  STATUS_LABEL,
+  settlementSplit,
+  statusLabel,
   dailyWagePeriod,
   employeeMonth,
   monthKey,
@@ -152,11 +153,22 @@ export function summarizeWorkerPeriod(worker: SalaryWorker, period: Period, data
     account: null,
     payment: periodPayment(emp.payable, payments),
     payments,
-    workText:
-      worker.salary_mode === 'fixed'
-        ? 'Fixed'
-        : `${emp.counts.absent} absent${emp.unmarked ? ` · ${emp.unmarked} unmarked` : ''}`,
+    workText: employeeWorkText(emp),
   }
+}
+
+/** "2 absent · 1 half day · 2 over duty" — what changed the month's salary. */
+export function employeeWorkText(emp: EmployeeMonth): string {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const parts: string[] = []
+  if (emp.mode === 'fixed') parts.push('Fixed')
+  else {
+    parts.push(`${emp.counts.absent} absent`)
+    if (emp.counts.half_day) parts.push(plural(emp.counts.half_day, 'half day', 'half days'))
+  }
+  if (emp.overDuty) parts.push(`${emp.overDuty} over duty`)
+  if (emp.mode === 'attendance' && emp.unmarked) parts.push(`${emp.unmarked} unmarked`)
+  return parts.join(' · ')
 }
 
 /**
@@ -260,7 +272,7 @@ export function buildWorkerReport(
         payable: r.payment.payable,
         paid: r.payment.paid,
         pending: r.payment.pending,
-        status: STATUS_LABEL[r.payment.status],
+        status: statusLabel(worker.category, r.payment.status),
       }),
     ),
   }
@@ -322,13 +334,18 @@ export function buildWorkerReport(
   return {
     kind: 'employee',
     ...common,
-    days: emp.days.map((d) => ({ date: d.date, status: d.status ? ATTENDANCE_LABEL[d.status] : 'Not marked' })),
+    days: emp.days.map((d) => ({
+      date: d.date,
+      status: d.status ? ATTENDANCE_LABEL[d.status] : 'Not marked',
+      overDuty: d.overDuty,
+    })),
     counts: [
       ...(Object.keys(ATTENDANCE_LABEL) as (keyof typeof ATTENDANCE_LABEL)[]).map((s) => ({
         label: ATTENDANCE_LABEL[s],
         days: emp.counts[s],
       })),
       { label: 'Not marked', days: emp.unmarked },
+      { label: 'Over duty (extra)', days: emp.overDuty },
     ],
     mode: emp.mode,
     monthlySalary: emp.monthlySalary,
@@ -336,6 +353,12 @@ export function buildWorkerReport(
     perDay: emp.perDay,
     absentDays: emp.counts.absent,
     absentDeduction: emp.absentDeduction,
+    halfDays: emp.counts.half_day,
+    halfDayDeduction: emp.halfDayDeduction,
+    overDutyDays: emp.overDuty,
+    overDutyPay: emp.overDutyPay,
+    // Not settled yet: what will come off the advance when it is.
+    advanceToDeduct: settlementSplit(totals.pending, common.advanceOutstanding).fromAdvance,
   }
 }
 
@@ -353,6 +376,8 @@ export type GroupRow = {
   payable: number
   paid: number
   pending: number
+  /** Of `paid`, the part taken from an advance. */
+  fromAdvance: number
   /** Operators only: money with him ahead of what he earned (an advance). */
   overpaid: number
   status: PaymentStatus
@@ -375,7 +400,7 @@ export function summarizeGroup(workers: SalaryWorker[], group: ConsolidatedGroup
       group.category === 'operator'
         ? kgText(per.reduce((kg, r) => kg + (r.operator?.productionKg ?? 0), 0))
         : group.category === 'daily_wage'
-          ? `${per.reduce((d, r) => d + (r.daily?.present ?? 0), 0)} days`
+          ? ((n) => `${n} ${n === 1 ? 'day' : 'days'}`)(per.reduce((d, r) => d + (r.daily?.present ?? 0), 0))
           : per[0].workText
     return {
       worker: w,
@@ -383,6 +408,7 @@ export function summarizeGroup(workers: SalaryWorker[], group: ConsolidatedGroup
       payable: t.payable,
       paid: t.paid,
       pending: t.pending,
+      fromAdvance: t.fromAdvance,
       overpaid: group.category === 'operator' ? t.overpaid : 0,
       status,
     }
@@ -404,13 +430,16 @@ export function buildConsolidatedReport(
     const rows = summarizeGroup(workers, g, data)
     sections.push({
       title: SECTION_TITLE[g.category],
+      // Monthly staff are settled each month: their table shows settled, not pending.
+      settled: g.category === 'employee',
       rows: rows.map((r) => ({
         name: r.worker.name,
         work: r.work,
         payable: r.payable,
         paid: r.paid,
+        fromAdvance: r.fromAdvance,
         pending: r.pending,
-        status: STATUS_LABEL[r.status],
+        status: statusLabel(g.category, r.status),
       })),
     })
     for (const r of rows) {
