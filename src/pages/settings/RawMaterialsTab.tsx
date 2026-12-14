@@ -6,6 +6,7 @@ import {
   useSetRawMaterialTypeActive,
   type RawMaterialType,
 } from '../../hooks/useRawMaterialTypes'
+import { useScrapTypes } from '../../hooks/useScrapTypes'
 import { Modal } from '../../components/Modal'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Chip } from '../../components/Chip'
@@ -24,6 +25,7 @@ function packLabel(defaultPackKg: number | null): string {
 
 export function RawMaterialsTab() {
   const { data: types, isLoading } = useRawMaterialTypes()
+  const { data: scrapTypes } = useScrapTypes()
   const addType = useAddRawMaterialType()
   const setActive = useSetRawMaterialTypeActive()
   const { showToast } = useToast()
@@ -143,6 +145,11 @@ export function RawMaterialsTab() {
               <p className="font-medium text-slate-900 dark:text-slate-100">{t.name}</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {packLabel(t.default_pack_kg)}
+                {t.linked_scrap_type_id && (
+                  <>
+                    {' · '}Recycled from {scrapTypes?.find((s) => s.id === t.linked_scrap_type_id)?.name ?? 'scrap'}
+                  </>
+                )}
               </p>
             </div>
             {t.is_active ? (

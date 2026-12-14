@@ -7,6 +7,7 @@ import {
   useSetScrapTypeLoss,
   type ScrapType,
 } from '../../hooks/useScrapTypes'
+import { useRawMaterialTypes } from '../../hooks/useRawMaterialTypes'
 import { Modal } from '../../components/Modal'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Field } from '../../components/Field'
@@ -16,6 +17,7 @@ import { LoadingState } from '../../components/States'
 
 export function ScrapTypesTab() {
   const { data: types, isLoading } = useScrapTypes()
+  const { data: rawMaterials } = useRawMaterialTypes()
   const addType = useAddScrapType()
   const setActive = useSetScrapTypeActive()
   const setLoss = useSetScrapTypeLoss()
@@ -37,11 +39,12 @@ export function ScrapTypesTab() {
       { name: name.trim() },
       {
         onSuccess: () => {
-          showToast(`Added ${name.trim()}`)
+          showToast(`Added ${name.trim()} · granules go to Recycled ${name.trim()}`)
           setAddOpen(false)
           setName('')
         },
-        onError: () => showToast('Could not add scrap type', 'error'),
+        onError: (err) =>
+          showToast(err.message.includes('already belongs') ? err.message : 'Could not add scrap type', 'error'),
       },
     )
   }
@@ -140,6 +143,9 @@ export function ScrapTypesTab() {
               <p className="font-medium text-slate-900 dark:text-slate-100">{t.name}</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {Number(t.loss_pct)}% lost in recycling · 100 kg scrap → {formatQty(100 - Number(t.loss_pct))} kg granules
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Granules go to: {rawMaterials?.find((m) => m.linked_scrap_type_id === t.id)?.name ?? '—'}
               </p>
             </div>
             {t.is_active ? (

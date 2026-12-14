@@ -36,6 +36,9 @@ export function useAddScrapType() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+      // The database also creates "Recycled <name>" as a raw material.
+      queryClient.invalidateQueries({ queryKey: ['raw_material_types'] })
+      queryClient.invalidateQueries({ queryKey: ['raw_material_stock'] })
     },
   })
 }
