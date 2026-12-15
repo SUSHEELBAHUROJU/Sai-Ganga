@@ -18,7 +18,7 @@ import { generateMyCostsReportBlob, stockCheckPeriodLabel } from '../../lib/pdfG
 import { useToast } from '../../lib/toast'
 import { formatQty, formatRupees } from '../../lib/format'
 import { StockDetails, StockLoadError, stockPanel, stockPrimary, stockSecondary } from './weekParts'
-import { useSharePdf } from './weekUtils'
+import { pct, useSharePdf, wastePercent } from './weekUtils'
 
 const perKg = (amount: number | null) => amount === null ? '—' : `${formatRupees(amount)}/kg`
 const inputStyle =
@@ -324,6 +324,7 @@ export function MyCostsTab({ period }: { period: StockCheckPeriod }) {
   const summary = saved && myCostSummary(period, saved)
   const breakdown = saved && costBreakdown(period, saved)
   const appCost = costPerKgProduced(period)
+  const wastageShare = wastePercent(period)
 
   return (
     <div className="space-y-3">
@@ -349,6 +350,10 @@ export function MyCostsTab({ period }: { period: StockCheckPeriod }) {
           {appCost !== null && (
             <p className="mt-2 text-sm text-purple-900 dark:text-purple-200">App calculation {perKg(appCost)}</p>
           )}
+          <p className="mt-2 text-sm text-purple-900 dark:text-purple-200">
+            Wastage <strong>{formatQty(period.waste_kg)} kg</strong>
+            {wastageShare !== null && ` · ${pct(wastageShare)} of material used`}
+          </p>
           {period.produced_kg <= 0 && (
             <p className="mt-2 text-sm text-purple-900 dark:text-purple-200">Record pipe production for this period to calculate a cost per kg.</p>
           )}
