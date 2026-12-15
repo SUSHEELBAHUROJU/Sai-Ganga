@@ -1,280 +1,130 @@
-import { useState } from 'react'
-import { AlertTriangle, ChevronDown, ChevronUp, Share2 } from 'lucide-react'
-import { DateRangeField } from '../../components/DateRangeField'
+import { Share2, Wallet } from 'lucide-react'
 import { CostPerKgBreakdown } from '../../components/CostPerKgBreakdown'
-import { LoadingState, EmptyNote } from '../../components/States'
-import {
-  useStockCheckReport,
-  costPerKgProduced,
-  yieldPercent,
-  type StockCheckPeriod,
-} from '../../hooks/useStockChecks'
+import { costPerKgProduced, yieldPercent, type StockCheckPeriod } from '../../hooks/useStockChecks'
 import { generateStockCheckReportBlob, stockCheckPeriodLabel } from '../../lib/pdfGenerator'
-import { formatShortDate, todayISODate } from '../../lib/date'
+import { formatShortDate } from '../../lib/date'
 import { formatPipeProductLabel, formatQty, formatRupees } from '../../lib/format'
-import { SectionTitle, Stat } from './weekParts'
-import { pct, threeMonthsAgo, useSharePdf, wastePercent } from './weekUtils'
+import { StockDetails, stockPanel, stockPrimary, stockSecondary } from './weekParts'
+import { pct, useSharePdf, wastePercent } from './weekUtils'
 
-function PeriodDetail({ period }: { period: StockCheckPeriod }) {
+export function WeeklyReportTab({
+  period,
+  onOpenCosts,
+}: {
+  period: StockCheckPeriod
+  onOpenCosts: () => void
+}) {
   const { share, sharing } = useSharePdf()
-  const costPerKg = costPerKgProduced(period)
+  const cost = costPerKgProduced(period)
+  const recordedMoreThanAvailable = period.materials.some((material) => material.consumed_kg < 0)
+  const madeMoreThanUsed = period.produced_kg > 0 && period.waste_kg < -0.01
 
   return (
-    <div className="space-y-4 border-t border-slate-200 pt-3 dark:border-slate-800">
-      <div>
-        <SectionTitle>Material Used</SectionTitle>
-        <div className="space-y-1.5">
-          {period.materials.map((m) => {
-            const share = period.consumed_kg > 0 ? (m.consumed_kg / period.consumed_kg) * 100 : null
-            const rate = m.consumed_kg ? m.consumed_cost / m.consumed_kg : null
-            return (
-              <div key={m.raw_material_type_id} className="rounded-lg border border-slate-200/70 px-3 py-2 dark:border-slate-800">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{m.material_name}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {formatQty(m.opening_kg)} opening + {formatQty(m.purchased_kg)} bought
-                      {m.returned_kg ? ` − ${formatQty(m.returned_kg)} returned` : ''}
-                      {m.recycled_kg ? ` + ${formatQty(m.recycled_kg)} recycled` : ''} − {formatQty(m.closing_kg)} left
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{formatQty(m.consumed_kg)} kg</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{pct(share)}</p>
-                  </div>
-                </div>
-                <div className="mt-1 flex items-center justify-between text-xs">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {rate === null ? 'No rate' : `@ ${formatRupees(rate)}/kg`}
-                  </span>
-                  <span className="font-mono font-bold text-purple-700 dark:text-purple-300">
-                    {formatRupees(m.consumed_cost)}
-                  </span>
-                </div>
-                {m.opening_count_date !== period.prev_count_date && (
-                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    Left out of the {formatShortDate(period.prev_count_date)} count — opening taken from{' '}
-                    {formatShortDate(m.opening_count_date)}, so this covers a longer stretch than the week.
-                  </p>
-                )}
-                {m.unpriced_kg > 0.01 && (
-                  <p className="mt-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                    {formatQty(m.unpriced_kg)} kg has no price — no purchase of this material (or, for recycled
-                    material, of its scrap) has a rate — so it isn't in the cost.
-                  </p>
-                )}
-                {m.consumed_kg < 0 && (
-                  <p className="mt-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                    Counted more than was available — check purchases and recycling entries.
-                  </p>
-                )}
-              </div>
-            )
-          })}
-          <div className="flex items-center justify-between rounded-lg bg-purple-50 px-3 py-2 text-sm font-bold text-purple-800 dark:bg-purple-950/40 dark:text-purple-200">
-            <span>Total · {formatQty(period.consumed_kg)} kg</span>
-            <span className="font-mono">{formatRupees(period.consumed_cost)}</span>
+    <div className="space-y-3">
+      <div className={`${stockPanel} p-4`}>
+        <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Weekly report</h2>
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+          {[
+            ['Material used', `${formatQty(period.consumed_kg)} kg`],
+            ['Pipe made', `${formatQty(period.produced_kg)} kg`],
+            ['App cost per kg', cost === null ? '—' : formatRupees(cost)],
+            ['Used minus pipe made', `${formatQty(period.waste_kg)} kg`],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-sm text-slate-600 dark:text-slate-400">{label}</dt>
+              <dd className="mt-0.5 break-words text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {(period.unpriced_kg > 0.01 || recordedMoreThanAvailable || madeMoreThanUsed) && (
+          <div className="mt-3 space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+            {period.unpriced_kg > 0.01 && (
+              <p>{formatQty(period.unpriced_kg)} kg has no purchase price. That material contributes ₹0 to the app cost.</p>
+            )}
+            {recordedMoreThanAvailable && <p>Some materials were counted above available stock. Review the material details.</p>}
+            {madeMoreThanUsed && <p>More pipe was made than material used. Check counts, purchases and production entries.</p>}
           </div>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" onClick={onOpenCosts} className={stockPrimary}>
+            <Wallet className="size-4" aria-hidden /> Use my own rates
+          </button>
+          <button
+            type="button"
+            onClick={() => share(generateStockCheckReportBlob(period), `Stock Check — ${stockCheckPeriodLabel(period)}`)}
+            disabled={sharing}
+            className={stockSecondary}
+          >
+            <Share2 className="size-4" aria-hidden /> {sharing ? 'Preparing…' : 'Share PDF'}
+          </button>
         </div>
       </div>
 
-      <div>
-        <SectionTitle>Pipes Made</SectionTitle>
+      <StockDetails title="Material usage by type">
+        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          {period.materials.map((material) => {
+            const rate = material.consumed_kg ? material.consumed_cost / material.consumed_kg : null
+            return (
+              <li key={material.raw_material_type_id} className="space-y-1 py-3 first:pt-0 last:pb-0">
+                <div className="flex justify-between gap-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <span className="min-w-0 break-words">{material.material_name}</span>
+                  <span className="shrink-0">{formatQty(material.consumed_kg)} kg used</span>
+                </div>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {formatQty(material.opening_kg)} kg at start + {formatQty(material.purchased_kg)} kg bought
+                  {material.returned_kg ? ` − ${formatQty(material.returned_kg)} kg returned` : ''}
+                  {material.recycled_kg ? ` + ${formatQty(material.recycled_kg)} kg recycled` : ''}
+                  {' − '}{formatQty(material.closing_kg)} kg left
+                </p>
+                <p className="text-sm font-medium text-purple-800 dark:text-purple-300">
+                  {formatRupees(material.consumed_cost)}{rate === null ? '' : ` at ${formatRupees(rate)}/kg`}
+                </p>
+                {material.opening_count_date !== period.prev_count_date && (
+                  <p className="text-sm text-slate-600 dark:text-slate-400">
+                    This material’s starting stock came from the {formatShortDate(material.opening_count_date)} count.
+                  </p>
+                )}
+                {material.unpriced_kg > 0.01 && (
+                  <p className="text-sm text-amber-800 dark:text-amber-300">{formatQty(material.unpriced_kg)} kg has no purchase price.</p>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </StockDetails>
+
+      <StockDetails title="Production and waste">
         {period.production.length === 0 ? (
-          <EmptyNote>No production recorded in this period.</EmptyNote>
+          <p className="text-sm text-slate-600 dark:text-slate-400">No production recorded for this period.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-slate-200/70 dark:border-slate-800">
-            {period.production.map((p) => (
-              <div
-                key={p.pipe_product_id}
-                className="flex items-center justify-between border-b border-slate-200/70 px-3 py-2 text-sm last:border-b-0 dark:border-slate-800"
-              >
-                <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {formatPipeProductLabel(p.diameter_inches, p.weight_kg)}
-                </span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  {formatQty(p.pcs)} pcs · <span className="font-semibold">{formatQty(p.kg)} kg</span>
-                </span>
+          <dl className="space-y-2 text-sm text-slate-700 dark:text-slate-300">
+            {period.production.map((pipe) => (
+              <div key={pipe.pipe_product_id} className="flex justify-between gap-2">
+                <dt>{formatPipeProductLabel(pipe.diameter_inches, pipe.weight_kg)}</dt>
+                <dd className="text-right">{formatQty(pipe.pcs)} pcs · {formatQty(pipe.kg)} kg</dd>
               </div>
             ))}
-            <div className="flex items-center justify-between bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
-              <span>Total</span>
-              <span>
-                {formatQty(period.produced_pcs)} pcs · {formatQty(period.produced_kg)} kg
-              </span>
-            </div>
-          </div>
+          </dl>
         )}
-      </div>
+        <dl className="mt-3 space-y-2 border-t border-slate-200 pt-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300">
+          <div className="flex justify-between gap-2"><dt>Material that became pipe</dt><dd>{pct(yieldPercent(period))}</dd></div>
+          <div className="flex justify-between gap-2"><dt>Material used minus pipe made</dt><dd>{formatQty(period.waste_kg)} kg ({pct(wastePercent(period))})</dd></div>
+          <div className="flex justify-between gap-2"><dt>Factory waste recorded</dt><dd>{formatQty(period.factory_waste_kg)} kg</dd></div>
+        </dl>
+      </StockDetails>
 
-      <div>
-        <SectionTitle>Cost to Make</SectionTitle>
+      <StockDetails title="How the app calculates cost">
         <CostPerKgBreakdown
           materialCost={period.consumed_cost}
           materialProducedKg={period.produced_kg}
-          overheads={period.overheads.map((o) => ({ name: o.category_name, amount: Number(o.amount) || 0 }))}
+          overheads={period.overheads.map((expense) => ({ name: expense.category_name, amount: Number(expense.amount) || 0 }))}
           producedKg={period.produced_kg}
           units={period.units}
         />
-        <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-          Monthly salary, rent and current bill are divided by days — this week gets its share.
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          The app uses the latest material prices and this period’s share of recorded running costs.
         </p>
-      </div>
-
-      <div>
-        <SectionTitle>Result</SectionTitle>
-        <p className="mb-2 text-sm text-slate-700 dark:text-slate-300">
-          Consumed <span className="font-bold">{formatQty(period.consumed_kg)} kg</span> (₹
-          {formatQty(period.consumed_cost)}) → Produced{' '}
-          <span className="font-bold">{formatQty(period.produced_kg)} kg</span> of pipe
-        </p>
-        <div className="grid grid-cols-2 gap-2">
-          <Stat label="Cost / kg pipe" value={costPerKg === null ? '—' : `${formatRupees(costPerKg)}`} sub="material + running" />
-          <Stat label="Output %" value={pct(yieldPercent(period))} />
-          <Stat label="Waste" value={`${formatQty(period.waste_kg)} kg`} sub={pct(wastePercent(period))} />
-          <Stat label="Factory waste recorded" value={`${formatQty(period.factory_waste_kg)} kg`} />
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => share(generateStockCheckReportBlob(period), `Stock Check — ${stockCheckPeriodLabel(period)}`)}
-        disabled={sharing}
-        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-      >
-        <Share2 className="h-4 w-4" />
-        {sharing ? 'Preparing…' : 'Download / Share PDF'}
-      </button>
-    </div>
-  )
-}
-
-function PeriodCard({
-  period,
-  expanded,
-  onToggle,
-}: {
-  period: StockCheckPeriod
-  expanded: boolean
-  onToggle: () => void
-}) {
-  const costPerKg = costPerKgProduced(period)
-  const producedMoreThanUsed = period.produced_kg > 0 && period.waste_kg < -0.01
-  const hasWarning =
-    period.materials.some((m) => m.consumed_kg < 0) || period.unpriced_kg > 0.01 || producedMoreThanUsed
-
-  return (
-    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-      <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 text-left">
-        <div>
-          <p className="font-semibold text-slate-900 dark:text-slate-100">
-            {formatShortDate(period.prev_count_date)} → {formatShortDate(period.count_date)}
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{stockCheckPeriodLabel(period)}</p>
-        </div>
-        <span className="flex items-center gap-1 text-slate-400">
-          {hasWarning && <AlertTriangle className="h-4 w-4 text-amber-500" />}
-          {expanded ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-        </span>
-      </button>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Stat label="Used" value={`${formatQty(period.consumed_kg)} kg`} sub={`${formatRupees(period.consumed_cost)}`} />
-        <Stat label="Produced" value={`${formatQty(period.produced_kg)} kg`} sub={`${formatQty(period.produced_pcs)} pcs`} />
-        <Stat
-          label="Cost / kg pipe"
-          value={costPerKg === null ? '—' : `${formatRupees(costPerKg)}`}
-          sub={period.overhead_cost > 0 ? 'material + running' : 'material only'}
-        />
-        <Stat label="Waste" value={`${formatQty(period.waste_kg)} kg`} sub={pct(wastePercent(period))} />
-      </div>
-
-      {period.unpriced_kg > 0.01 && (
-        <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-          {formatQty(period.unpriced_kg)} kg used has no purchase price, so the cost is understated — a purchase may be
-          missing.
-        </p>
-      )}
-      {producedMoreThanUsed && (
-        <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-          More pipe made than material used — check the counts, purchases and production.
-        </p>
-      )}
-
-      {expanded && <PeriodDetail period={period} />}
-    </div>
-  )
-}
-
-export function WeeklyReportTab() {
-  const [fromDate, setFromDate] = useState(threeMonthsAgo)
-  const [toDate, setToDate] = useState(todayISODate)
-  const [expandedId, setExpandedId] = useState<string | null>(null)
-  const { data: periods, isLoading } = useStockCheckReport(fromDate, toDate)
-
-  return (
-    <div className="space-y-4">
-      <DateRangeField
-        fromDate={fromDate}
-        toDate={toDate}
-        onChange={(range) => {
-          setFromDate(range.fromDate)
-          setToDate(range.toDate)
-        }}
-      />
-
-      {isLoading && <LoadingState />}
-
-      {!isLoading && (periods ?? []).length === 0 && (
-        <EmptyNote>
-          No weekly results in this range yet. Save a stock count in "Enter Count" — the report starts from the
-          second count.
-        </EmptyNote>
-      )}
-
-      {(periods ?? []).length > 1 && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <SectionTitle>Week by Week</SectionTitle>
-          <div className="-mx-1 overflow-x-auto">
-            <table className="w-full min-w-[280px] text-left text-xs">
-              <thead className="text-slate-500 dark:text-slate-400">
-                <tr>
-                  <th className="px-1 py-1 font-semibold">Week ending</th>
-                  <th className="px-1 py-1 text-right font-semibold">Used</th>
-                  <th className="px-1 py-1 text-right font-semibold">Made</th>
-                  <th className="px-1 py-1 text-right font-semibold">₹/kg</th>
-                  <th className="px-1 py-1 text-right font-semibold">Waste</th>
-                </tr>
-              </thead>
-              <tbody className="text-slate-800 dark:text-slate-200">
-                {(periods ?? []).map((p) => {
-                  const cpk = costPerKgProduced(p)
-                  return (
-                    <tr key={p.count_id} className="border-t border-slate-100 dark:border-slate-800">
-                      <td className="px-1 py-1.5">{formatShortDate(p.count_date)}</td>
-                      <td className="px-1 py-1.5 text-right">{formatQty(p.consumed_kg)}</td>
-                      <td className="px-1 py-1.5 text-right">{formatQty(p.produced_kg)}</td>
-                      <td className="px-1 py-1.5 text-right">{cpk === null ? '—' : formatQty(cpk)}</td>
-                      <td className="px-1 py-1.5 text-right">{pct(wastePercent(p))}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-3">
-        {(periods ?? []).map((period) => (
-          <PeriodCard
-            key={period.count_id}
-            period={period}
-            expanded={expandedId === period.count_id}
-            onToggle={() => setExpandedId((id) => (id === period.count_id ? null : period.count_id))}
-          />
-        ))}
-      </div>
+      </StockDetails>
     </div>
   )
 }

@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Chip } from '../../components/Chip'
-import { Field } from '../../components/Field'
+import { useState } from 'react'
+import { CalendarDays } from 'lucide-react'
 import { DateField } from '../../components/DateField'
-import { NumberStepper } from '../../components/NumberStepper'
-import { PackSizeField } from '../../components/PackSizeField'
+import { Field } from '../../components/Field'
 import { StickyActionBar } from '../../components/StickyActionBar'
 import { SaveButton } from '../../components/SaveButton'
-import { LoadingState, EmptyNote } from '../../components/States'
+import { LoadingState } from '../../components/States'
 import { useRawMaterialTypes, type RawMaterialType } from '../../hooks/useRawMaterialTypes'
 import {
   useStockCounts,
@@ -16,101 +14,80 @@ import {
   type StockCountItem,
 } from '../../hooks/useStockChecks'
 import type { EntryMode } from '../../hooks/useRawMaterialPurchases'
-import { ACTION_STYLES } from '../../lib/actionColors'
 import { useToast } from '../../lib/toast'
-import { formatDateLabel, todayISODate } from '../../lib/date'
+import { daysBetween, formatDateLabel, formatShortDate, todayISODate } from '../../lib/date'
 import { formatQty } from '../../lib/format'
+import { StockDetails, StockLoadError, stockPanel, stockSecondary } from './weekParts'
 
-const stockStyle = ACTION_STYLES.stock
-const stockAccentClass = `${stockStyle.text} ${stockStyle.textDark} bg-current/10 hover:bg-current/20`
+type LineInput = { mode: EntryMode; packKg: string; bags: string; kg: string }
 
-type LineInput = { mode: EntryMode; packKg: number | null; bags: string; kg: string }
-
-function emptyLine(type: RawMaterialType): LineInput {
-  return { mode: 'bag', packKg: type.default_pack_kg ?? 25, bags: '', kg: '' }
-}
-
-function lineFromItem(item: StockCountItem): LineInput {
-  return item.entry_mode === 'bag'
-    ? { mode: 'bag', packKg: item.pack_kg, bags: String(item.num_bags ?? ''), kg: '' }
-    : { mode: 'direct_kg', packKg: null, bags: '', kg: String(item.quantity_kg) }
-}
-
-/** null while the line is still blank — a blank line is "not counted yet", not 0. */
-function lineKg(line: LineInput): number | null {
-  if (line.mode === 'bag') {
-    if (line.bags.trim() === '' || !line.packKg) return null
-    return line.packKg * Number(line.bags)
+function initialLine(type: RawMaterialType, item: StockCountItem | undefined): LineInput {
+  return {
+    mode: item?.entry_mode ?? 'bag',
+    packKg: String(item?.pack_kg ?? type.default_pack_kg ?? 25),
+    bags: item?.num_bags == null ? '' : String(item.num_bags),
+    kg: item?.entry_mode === 'direct_kg' ? String(item.quantity_kg) : '',
   }
-  return line.kg.trim() === '' ? null : Number(line.kg)
 }
 
-/**
- * A new count by default, or the saved count in `editing` (opened from Saved
- * Counts). After saving, `onSaved` takes the user to the saved list — the form
- * never turns into an edit of what was just saved.
- */
+function measuredKg(line: LineInput): number | null {
+  const value = line.mode === 'bag' ? line.bags : line.kg
+  const amount = Number(value)
+  if (value.trim() === '' || !Number.isFinite(amount) || amount < 0) return null
+  if (line.mode === 'direct_kg') return amount
+  const packKg = Number(line.packKg)
+  return Number.isFinite(packKg) && packKg > 0 ? packKg * amount : null
+}
+
 export function EnterCountTab({
   editing,
+  counts,
   onEdit,
   onCancelEdit,
   onSaved,
 }: {
   editing: StockCount | null
+  counts: ReturnType<typeof useStockCounts>
   onEdit: (count: StockCount) => void
   onCancelEdit: () => void
   onSaved: (countDate: string) => void
 }) {
-  const { data: materialTypes, isLoading: typesLoading } = useRawMaterialTypes()
-  const { data: counts } = useStockCounts()
+  const materials = useRawMaterialTypes()
   const saveCount = useSaveStockCount()
   const { showToast } = useToast()
-
-  const [countDate, setCountDate] = useState(editing?.count_date ?? todayISODate())
+  const [countDate, setCountDate] = useState(editing?.count_date ?? todayISODate)
   const [lines, setLines] = useState<Record<string, LineInput>>({})
   const [notes, setNotes] = useState(editing?.notes ?? '')
-  const { data: expected } = useExpectedRawMaterialStock(countDate)
+  const [showStock, setShowStock] = useState(false)
+  const expected = useExpectedRawMaterialStock(countDate)
 
-  const activeTypes = useMemo(() => (materialTypes ?? []).filter((t) => t.is_active), [materialTypes])
-  // save_stock_count replaces whatever is saved for the date, so a new count
-  // on a date that already has one would silently overwrite it.
-  const clash = editing ? null : ((counts ?? []).find((c) => c.count_date === countDate) ?? null)
+  const activeTypes = (materials.data ?? []).filter((type) => type.is_active)
+  const rows = activeTypes.map((type) => {
+    const line = lines[type.id] ?? initialLine(type, editing?.items.find((item) => item.raw_material_type_id === type.id))
+    return { type, line, kg: measuredKg(line) }
+  })
+  const countEntered = rows.filter((row) => row.kg !== null).length
+  const clash = editing ? undefined : counts.data?.find((count) => count.count_date === countDate)
+  const lastCount = counts.data?.[0]
+  const due = lastCount && daysBetween(lastCount.count_date, todayISODate()) >= 7
 
-  // Fill in lines only for materials that don't have one yet, so a background
-  // refetch never wipes numbers the user is typing.
-  useEffect(() => {
-    setLines((prev) => {
-      const next = { ...prev }
-      for (const type of activeTypes) {
-        if (next[type.id]) continue
-        const item = editing?.items.find((i) => i.raw_material_type_id === type.id)
-        next[type.id] = item ? lineFromItem(item) : emptyLine(type)
-      }
-      return next
-    })
-  }, [activeTypes, editing])
-
-  function updateLine(id: string, patch: Partial<LineInput>) {
-    setLines((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }))
+  function updateLine(id: string, line: LineInput, patch: Partial<LineInput>) {
+    setLines((prev) => ({ ...prev, [id]: { ...line, ...patch } }))
   }
 
   function handleSave() {
-    if (clash) {
-      showToast(`A count for ${formatDateLabel(countDate)} is already saved — edit that one instead`, 'error')
-      return
-    }
-    const items: StockCountItem[] = []
-    for (const type of activeTypes) {
-      const line = lines[type.id]
-      const kg = line ? lineKg(line) : null
-      if (kg === null || Number.isNaN(kg) || kg < 0) {
-        showToast(`Enter the stock for ${type.name} (0 if none left)`, 'error')
+    if (clash || saveCount.isPending) return
+    // Keep previously counted materials that have since been hidden in Settings.
+    const items = editing?.items.filter((item) => !activeTypes.some((type) => type.id === item.raw_material_type_id)) ?? []
+    for (const { type, line, kg } of rows) {
+      if (kg === null || !Number.isFinite(kg)) {
+        showToast(`Enter the stock left for ${type.name}. Use 0 if none is left.`, 'error')
         return
       }
       items.push({
         raw_material_type_id: type.id,
         entry_mode: line.mode,
-        pack_kg: line.mode === 'bag' ? line.packKg : null,
+        pack_kg: line.mode === 'bag' ? Number(line.packKg) : null,
         num_bags: line.mode === 'bag' ? Number(line.bags) : null,
         quantity_kg: Math.round(kg * 100) / 100,
       })
@@ -119,163 +96,156 @@ export function EnterCountTab({
     saveCount.mutate(
       { count_date: countDate, notes: notes.trim() || null, items },
       {
-        onSuccess: () => {
-          showToast(editing ? 'Stock count updated' : 'Stock count saved')
-          // Back to a blank form for the next count.
-          setCountDate(todayISODate())
-          setLines(Object.fromEntries(activeTypes.map((t) => [t.id, emptyLine(t)])))
-          setNotes('')
-          onSaved(countDate)
-        },
+        onSuccess: () => onSaved(countDate),
         onError: () => showToast('Could not save stock count', 'error'),
       },
     )
   }
 
-  if (typesLoading) return <LoadingState />
+  if (materials.isLoading || counts.isLoading) return <LoadingState />
+  if (materials.isError || counts.isError) {
+    return (
+      <StockLoadError
+        message="Couldn’t load the stock count form."
+        onRetry={() => {
+          if (materials.isError) void materials.refetch()
+          if (counts.isError) void counts.refetch()
+        }}
+      />
+    )
+  }
 
   return (
-    <div className="space-y-6 pb-2">
-      {editing ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-purple-300 bg-purple-50 px-4 py-3 dark:border-purple-800 dark:bg-purple-950/30">
-          <p className="text-sm text-purple-900 dark:text-purple-200">
-            Editing the count of <span className="font-semibold">{formatDateLabel(editing.count_date)}</span>. Change
-            the numbers and tap Update Count.
+    <form className="space-y-3" onSubmit={(event) => {
+      event.preventDefault()
+      handleSave()
+    }}>
+      <div className={`${stockPanel} flex flex-wrap items-center justify-between gap-3 p-4`}>
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{editing ? 'Edit count' : 'New count'}</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            {editing ? formatDateLabel(countDate) : 'Enter the stock left at the end of the day.'}
           </p>
-          <button
-            type="button"
-            onClick={onCancelEdit}
-            className="min-h-[44px] shrink-0 rounded-lg border border-purple-300 bg-white px-3 text-sm font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-800 dark:bg-slate-900 dark:text-purple-300"
-          >
-            Cancel
-          </button>
         </div>
+        {editing
+          ? <button type="button" onClick={onCancelEdit} className={stockSecondary}>Cancel</button>
+          : <DateField value={countDate} onChange={setCountDate} />
+        }
+        {!editing && lastCount && (
+          <p className={`flex w-full items-center gap-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-800 ${
+            due ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-400'
+          }`}>
+            <CalendarDays className="size-4 shrink-0" aria-hidden />
+            Last counted {formatShortDate(lastCount.count_date)}{due ? ' · Weekly count due' : ''}
+          </p>
+        )}
+      </div>
+
+      {clash && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+          <p className="text-sm text-amber-900 dark:text-amber-200">A count is already saved for this date.</p>
+          <button type="button" className={stockSecondary} onClick={() => onEdit(clash)}>Edit saved count</button>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          Add an active material in Settings → Raw Materials to start a count.
+        </p>
       ) : (
-        <div className="space-y-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Count what is left of each material at the end of the day — purchases and production dated that day
-              are treated as before the count.
-            </p>
-            <DateField value={countDate} onChange={setCountDate} />
-          </div>
-          {clash && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-800 dark:bg-amber-950/30">
-              <p className="text-sm text-amber-900 dark:text-amber-200">
-                A count for <span className="font-semibold">{formatDateLabel(countDate)}</span> is already saved.
-                Pick another date, or edit that count.
-              </p>
-              <button
-                type="button"
-                onClick={() => onEdit(clash)}
-                className="min-h-[44px] shrink-0 rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-300"
-              >
-                Edit it
-              </button>
+        <div className={stockPanel}>
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+            <div>
+              <h3 className="font-semibold text-slate-900 dark:text-slate-100">Material left</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-400">Enter 0 if none is left.</p>
             </div>
+            <p className="pt-0.5 text-sm font-medium tabular-nums text-purple-800 dark:text-purple-300">
+              {countEntered} of {rows.length} entered
+            </p>
+          </div>
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {rows.map(({ type, line, kg }) => {
+              const expectedKg = expected.data?.get(type.id)
+              const difference = kg !== null && expectedKg !== undefined ? kg - expectedKg : null
+              return (
+                <div key={type.id} className="space-y-2.5 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-900 dark:text-slate-100">{type.name}</h4>
+                    <div role="group" aria-label={`Unit for ${type.name}`} className="flex shrink-0 gap-0.5 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+                      {(['bag', 'direct_kg'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          aria-pressed={line.mode === mode}
+                          onClick={() => updateLine(type.id, line, { mode })}
+                          className={`min-h-10 min-w-11 rounded-md px-2 text-sm font-semibold ${
+                            line.mode === mode
+                              ? 'bg-white text-purple-800 shadow-sm dark:bg-slate-950 dark:text-purple-300'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {mode === 'bag' ? 'Bags' : 'kg'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {line.mode === 'bag' ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Bags left" id={`bags-${type.id}`} aria-label={`${type.name} bags left`} type="number" inputMode="decimal" min="0" step="any" required value={line.bags} onChange={(event) => updateLine(type.id, line, { bags: event.target.value })} />
+                      <Field label="kg per bag" id={`pack-${type.id}`} aria-label={`${type.name} kg per bag`} type="number" inputMode="decimal" min="0.01" step="any" required value={line.packKg} onChange={(event) => updateLine(type.id, line, { packKg: event.target.value })} />
+                    </div>
+                  ) : (
+                    <Field label="kg left" id={`kg-${type.id}`} aria-label={`${type.name} kg left`} type="number" inputMode="decimal" min="0" step="any" required value={line.kg} onChange={(event) => updateLine(type.id, line, { kg: event.target.value })} />
+                  )}
+                  {line.mode === 'bag' && kg !== null && (
+                    <p className="text-sm font-semibold text-purple-800 dark:text-purple-300">{formatQty(kg)} kg left</p>
+                  )}
+                  {showStock && expectedKg !== undefined && (
+                    <p className="text-sm text-slate-600 dark:text-slate-400">
+                      {formatQty(expectedKg)} kg before use
+                      {difference !== null && difference < -0.01 ? ` · ${formatQty(-difference)} kg used` : ''}
+                    </p>
+                  )}
+                  {difference !== null && difference > 0.01 && (
+                    <p className="text-sm text-amber-800 dark:text-amber-300">
+                      {formatQty(difference)} kg more than expected. Check the count and stock entries.
+                    </p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          {expected.data && expected.data.size > 0 && (
+            <button
+              type="button"
+              aria-pressed={showStock}
+              onClick={() => setShowStock((value) => !value)}
+              className="min-h-11 w-full border-t border-slate-200 px-4 text-left text-sm font-semibold text-purple-800 dark:border-slate-800 dark:text-purple-300"
+            >
+              {showStock ? 'Hide stock before use' : 'Compare with stock before use'}
+            </button>
           )}
         </div>
       )}
 
-      {activeTypes.length === 0 ? (
-        <EmptyNote>No active raw material types. Add some in Settings → Raw Materials first.</EmptyNote>
-      ) : (
-        <div className="space-y-3">
-          {activeTypes.map((type) => {
-            const line = lines[type.id]
-            if (!line) return null
-            const kg = lineKg(line)
-            const expectedKg = expected?.get(type.id)
-            const diff = kg !== null && expectedKg !== undefined ? kg - expectedKg : null
-
-            return (
-              <div
-                key={type.id}
-                className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-slate-900 dark:text-slate-100">{type.name}</p>
-                    {expectedKg !== undefined && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {formatQty(expectedKg)} kg available (last count + received)
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    <Chip
-                      label="Bags"
-                      selected={line.mode === 'bag'}
-                      selectedClass={stockStyle.chipSelected}
-                      onClick={() => updateLine(type.id, { mode: 'bag', packKg: line.packKg ?? type.default_pack_kg ?? 25 })}
-                    />
-                    <Chip
-                      label="Kg"
-                      selected={line.mode === 'direct_kg'}
-                      selectedClass={stockStyle.chipSelected}
-                      onClick={() => updateLine(type.id, { mode: 'direct_kg' })}
-                    />
-                  </div>
-                </div>
-
-                {line.mode === 'bag' ? (
-                  <>
-                    <PackSizeField
-                      key={`${countDate}-${type.id}`}
-                      value={line.packKg}
-                      onChange={(packKg) => updateLine(type.id, { packKg })}
-                      chipSelectedClass={stockStyle.chipSelected}
-                    />
-                    <NumberStepper
-                      label="Bags left"
-                      value={line.bags}
-                      onChange={(bags) => updateLine(type.id, { bags })}
-                      allowDecimal
-                      accentClass={stockAccentClass}
-                    />
-                  </>
-                ) : (
-                  <NumberStepper
-                    label="Kg left"
-                    value={line.kg}
-                    onChange={(value) => updateLine(type.id, { kg: value })}
-                    allowDecimal
-                    step={5}
-                    accentClass={stockAccentClass}
-                  />
-                )}
-
-                <div className="flex items-center justify-between rounded-lg bg-purple-50 px-3 py-2 text-sm dark:bg-purple-950/30">
-                  <span className="font-bold text-purple-700 dark:text-purple-300">
-                    {kg === null ? '—' : `${formatQty(kg)} kg`}
-                  </span>
-                  {diff !== null && Math.abs(diff) >= 0.01 && (
-                    <span
-                      className={`text-xs font-semibold ${diff < 0 ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}
-                    >
-                      {diff < 0 ? `${formatQty(-diff)} kg used` : `${formatQty(diff)} kg more than available — check entries`}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-
-          <Field label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" />
-        </div>
+      {(rows.length > 0 || editing) && (
+        <>
+          <StockDetails title="Notes (optional)" initiallyOpen={Boolean(editing?.notes)}>
+            <Field label="Count notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
+          </StockDetails>
+          <StickyActionBar>
+            <div className="mx-auto max-w-3xl">
+              <SaveButton
+                accent="stock"
+                type="submit"
+                disabled={Boolean(clash)}
+                pending={saveCount.isPending}
+                label={editing ? 'Update count' : 'Save count'}
+              />
+            </div>
+          </StickyActionBar>
+        </>
       )}
-
-      {activeTypes.length > 0 && (
-        <StickyActionBar>
-          <SaveButton
-            accent="stock"
-            onClick={handleSave}
-            disabled={clash !== null}
-            pending={saveCount.isPending}
-            label={editing ? 'Update Count' : 'Save Count'}
-          />
-        </StickyActionBar>
-      )}
-    </div>
+    </form>
   )
 }

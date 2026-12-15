@@ -90,11 +90,12 @@ const REPORT_KEY = ['stock_check_report']
 
 /** Counts and returns both change consumption and live stock. */
 export function invalidateStockCheck(queryClient: QueryClient) {
-  queryClient.invalidateQueries({ queryKey: COUNTS_KEY })
+  const counts = queryClient.invalidateQueries({ queryKey: COUNTS_KEY })
   queryClient.invalidateQueries({ queryKey: REPORT_KEY })
   queryClient.invalidateQueries({ queryKey: MY_COSTS_KEY })
   queryClient.invalidateQueries({ queryKey: ['raw_material_stock'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  return counts
 }
 
 /** Every count, newest first, with its items. */

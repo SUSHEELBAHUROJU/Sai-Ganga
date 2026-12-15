@@ -1,15 +1,24 @@
 import { useState } from 'react'
 import type { StockCheckPeriod } from '../../hooks/useStockChecks'
 import { useToast } from '../../lib/toast'
-import { isoDateFromDate } from '../../lib/date'
+import { formatShortDate, isoDateFromDate, todayISODate } from '../../lib/date'
 import { formatQty } from '../../lib/format'
 
 /** Helpers shared by the Weekly Report and My Costs tabs. */
 
-export function threeMonthsAgo(): string {
+export function recentCountRange() {
   const d = new Date()
+  const toDate = todayISODate()
   d.setMonth(d.getMonth() - 3)
-  return isoDateFromDate(d)
+  return { fromDate: isoDateFromDate(d), toDate }
+}
+
+export function countPeriodLabel(period: StockCheckPeriod): string {
+  const startYear = period.prev_count_date.slice(0, 4)
+  const endYear = period.count_date.slice(0, 4)
+  const start = formatShortDate(period.prev_count_date)
+  const end = formatShortDate(period.count_date)
+  return `${start}${startYear === endYear ? '' : ` ${startYear}`} – ${end} ${endYear}`
 }
 
 export const pct = (n: number | null) => (n === null ? '—' : `${formatQty(n)}%`)

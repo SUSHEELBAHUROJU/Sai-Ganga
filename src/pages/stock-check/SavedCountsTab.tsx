@@ -1,151 +1,135 @@
-import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, Pencil, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Pencil, Trash2, Wallet } from 'lucide-react'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { LoadingState, EmptyNote } from '../../components/States'
+import { LoadingState, EmptyState } from '../../components/States'
 import { useRawMaterialTypes } from '../../hooks/useRawMaterialTypes'
-import { useStockCounts, useDeleteStockCount, type StockCount, type StockCountItem } from '../../hooks/useStockChecks'
+import { useStockCounts, useDeleteStockCount, type StockCount } from '../../hooks/useStockChecks'
 import { useToast } from '../../lib/toast'
 import { formatDateLabel } from '../../lib/date'
 import { formatQty } from '../../lib/format'
+import { StockDetails, StockLoadError, stockPrimary, stockSecondary } from './weekParts'
 
-function countTotalKg(count: StockCount): number {
-  return count.items.reduce((sum, i) => sum + (Number(i.quantity_kg) || 0), 0)
-}
-
-function itemBreakdown(item: StockCountItem): string {
-  return item.entry_mode === 'bag'
-    ? `${formatQty(item.num_bags ?? 0)} bags × ${formatQty(item.pack_kg ?? 0)} kg`
-    : 'Weighed in kg'
-}
-
-/**
- * Every saved count, newest first. Tap one to see what was entered for each
- * material; the pencil opens it in the Enter Count form for changes.
- */
 export function SavedCountsTab({
   highlightDate,
   onEdit,
+  onNewCount,
+  onOpenCosts,
 }: {
-  /** Date just saved — opened and outlined so the user sees where it went. */
   highlightDate: string | null
   onEdit: (count: StockCount) => void
+  onNewCount: () => void
+  onOpenCosts: (date: string) => void
 }) {
-  const { data: counts, isLoading } = useStockCounts()
+  const counts = useStockCounts()
   const { data: materialTypes } = useRawMaterialTypes()
   const deleteCount = useDeleteStockCount()
   const { showToast } = useToast()
-
-  const [expandedDate, setExpandedDate] = useState<string | null>(highlightDate)
   const [deleting, setDeleting] = useState<StockCount | null>(null)
-
-  const materialName = useMemo(() => {
-    const names = new Map((materialTypes ?? []).map((t) => [t.id, t.name]))
-    return (id: string) => names.get(id) ?? 'Unknown material'
-  }, [materialTypes])
+  const [confirmationDate, setConfirmationDate] = useState(highlightDate)
 
   function handleDelete() {
-    if (!deleting) return
+    if (!deleting || deleteCount.isPending) return
     deleteCount.mutate(deleting.id, {
       onSuccess: () => {
         showToast('Stock count removed')
+        if (confirmationDate === deleting.count_date) setConfirmationDate(null)
         setDeleting(null)
       },
       onError: () => showToast('Could not remove stock count', 'error'),
     })
   }
 
-  if (isLoading) return <LoadingState />
+  if (counts.isLoading) return <LoadingState />
+  if (counts.isError) return <StockLoadError message="Couldn’t load saved counts." onRetry={() => void counts.refetch()} />
 
-  if ((counts ?? []).length === 0) {
-    return <EmptyNote>No counts yet. The first count is the starting point — the report begins from the second.</EmptyNote>
+  const history = counts.data ?? []
+  if (history.length === 0) {
+    return <EmptyState title="No saved counts yet" hint="Your first count records how much material you have on hand." actionLabel="Record a count" onAction={onNewCount} />
   }
 
+  const names = new Map((materialTypes ?? []).map((type) => [type.id, type.name]))
+  const firstDate = history.at(-1)?.count_date
+  const savedHasPeriod = confirmationDate && history.some((count) => count.count_date < confirmationDate)
+
   return (
-    <div className="space-y-2">
-      {(counts ?? []).map((count) => {
-        const expanded = expandedDate === count.count_date
+    <section aria-label="Count history" className="space-y-2">
+      {confirmationDate && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-200 bg-purple-50 p-4 dark:border-purple-900 dark:bg-purple-950/30">
+          <div role="status">
+            <p className="flex items-center gap-2 font-semibold text-purple-950 dark:text-purple-100">
+              <Check className="size-4 shrink-0" aria-hidden /> Count saved
+            </p>
+            <p className="mt-1 text-sm text-purple-900 dark:text-purple-200">
+              {savedHasPeriod
+                ? 'Use this count to calculate your cost per kg of pipe.'
+                : 'The first report uses this count and the next one.'}
+            </p>
+          </div>
+          {savedHasPeriod && (
+            <button type="button" onClick={() => onOpenCosts(confirmationDate)} className={stockPrimary}>
+              Open My Costs
+            </button>
+          )}
+        </div>
+      )}
+
+      {history.map((count) => {
+        const totalKg = count.items.reduce((sum, item) => sum + (Number(item.quantity_kg) || 0), 0)
         return (
-          <div
+          <StockDetails
             key={count.id}
-            className={`rounded-xl border bg-white dark:bg-slate-900 ${
-              count.count_date === highlightDate
-                ? 'border-purple-400 dark:border-purple-700'
-                : 'border-slate-200 dark:border-slate-800'
-            }`}
+            title={formatDateLabel(count.count_date)}
+            value={`${formatQty(totalKg)} kg`}
+            initiallyOpen={count.count_date === highlightDate}
           >
-            <div className="flex items-center gap-1 px-3 py-1">
-              <button
-                type="button"
-                onClick={() => setExpandedDate(expanded ? null : count.count_date)}
-                className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 text-left"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {formatDateLabel(count.count_date)}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {count.items.length} materials · {formatQty(countTotalKg(count))} kg in stock
-                  </p>
+            <dl className="space-y-2">
+              {count.items.map((item) => (
+                <div key={item.raw_material_type_id} className="flex items-baseline justify-between gap-3 text-sm">
+                  <dt className="min-w-0 break-words text-slate-700 dark:text-slate-300">
+                    {names.get(item.raw_material_type_id) ?? 'Unknown material'}
+                    {item.entry_mode === 'bag' && (
+                      <span className="block text-xs text-slate-600 dark:text-slate-400">
+                        {formatQty(item.num_bags ?? 0)} bags × {formatQty(item.pack_kg ?? 0)} kg
+                      </span>
+                    )}
+                  </dt>
+                  <dd className="shrink-0 font-semibold text-slate-900 dark:text-slate-100">{formatQty(item.quantity_kg)} kg</dd>
                 </div>
-                {expanded ? (
-                  <ChevronUp className="h-5 w-5 shrink-0 text-slate-400" />
-                ) : (
-                  <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
-                )}
+              ))}
+            </dl>
+            {count.notes && <p className="mt-3 break-words text-sm text-slate-600 dark:text-slate-400">{count.notes}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => onEdit(count)} className={stockSecondary}>
+                <Pencil className="size-4" aria-hidden /> Edit count
               </button>
+              {count.count_date !== firstDate && count.count_date !== confirmationDate && (
+                <button type="button" onClick={() => onOpenCosts(count.count_date)} className={stockSecondary}>
+                  <Wallet className="size-4" aria-hidden /> My Costs
+                </button>
+              )}
               <button
                 type="button"
-                aria-label="Edit count"
-                onClick={() => onEdit(count)}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-purple-50 hover:text-purple-600 dark:hover:bg-purple-950/50"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Delete count"
                 onClick={() => setDeleting(count)}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="size-4" aria-hidden /> Remove
               </button>
             </div>
-
-            {expanded && (
-              <div className="space-y-1.5 border-t border-slate-200 px-3 py-3 dark:border-slate-800">
-                {count.items.map((item) => (
-                  <div key={item.raw_material_type_id} className="flex items-center justify-between gap-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="font-medium text-slate-800 dark:text-slate-200">
-                        {materialName(item.raw_material_type_id)}
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{itemBreakdown(item)}</p>
-                    </div>
-                    <span className="shrink-0 font-bold text-purple-700 dark:text-purple-300">
-                      {formatQty(item.quantity_kg)} kg
-                    </span>
-                  </div>
-                ))}
-                {count.notes && <p className="pt-1 text-xs italic text-slate-500 dark:text-slate-400">{count.notes}</p>}
-              </div>
-            )}
-          </div>
+          </StockDetails>
         )
       })}
 
       <ConfirmDialog
         open={deleting !== null}
         title="Remove this stock count?"
-        message={
-          deleting
-            ? `Remove the count of ${formatDateLabel(deleting.count_date)}? The weekly report and live stock will be recalculated without it.`
-            : ''
-        }
+        message={deleting
+          ? `Removing the count for ${formatDateLabel(deleting.count_date)} also removes any My Costs saved for the period ending on that date. Stock and reports are recalculated.`
+          : ''}
         confirmLabel="Remove"
         danger
         onConfirm={handleDelete}
         onCancel={() => setDeleting(null)}
       />
-    </div>
+    </section>
   )
 }
