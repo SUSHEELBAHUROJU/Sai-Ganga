@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { findOversold, oversoldSentence, OversellNotice } from '../components/OversellNotice'
 import { usePipeProducts } from '../hooks/usePipeProducts'
 import { useFinishedGoodsStock } from '../hooks/useStock'
 import { useCustomers } from '../hooks/useCustomers'
@@ -90,6 +92,20 @@ export function AddSalePage() {
   const [createdBill, setCreatedBill] = useState<BillRow | null>(null)
 
   const customer = (customers ?? []).find((c) => c.id === customerId) ?? null
+  const [confirmOversell, setConfirmOversell] = useState(false)
+
+  // Every size on this sale whose pieces (all its lines together) exceed stock.
+  const oversold = useMemo(() => {
+    const wanted = new Map<string, { label: string; pcs: number }>()
+    for (const l of lines) {
+      const prev = wanted.get(l.pipeProductId)
+      wanted.set(l.pipeProductId, { label: l.label, pcs: (prev?.pcs ?? 0) + l.quantity })
+    }
+    return findOversold(wanted, (id) => {
+      const row = finishedGoods?.find((p) => p.pipe_product_id === id)
+      return row ? Number(row.current_stock ?? 0) : null
+    })
+  }, [lines, finishedGoods])
 
   function getAvailableStock(pipeProductId: string) {
     const stockRow = finishedGoods?.find((p) => p.pipe_product_id === pipeProductId)
@@ -158,6 +174,11 @@ export function AddSalePage() {
   }
 
   function handleGenerate() {
+    if (oversold.length > 0 && !confirmOversell) {
+      setConfirmOversell(true)
+      return
+    }
+    setConfirmOversell(false)
     if (isFutureISODate(entryDate)) {
       showToast('Sale date cannot be in the future', 'error')
       return
@@ -255,6 +276,7 @@ export function AddSalePage() {
           </div>
 
           <LineItemsList lines={lines} onRemove={handleRemoveLine} onUpdateQuantity={handleChangeQuantity} />
+          <OversellNotice lines={oversold} />
         </>
       )}
 
@@ -372,6 +394,7 @@ export function AddSalePage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Check the bill. Nothing is saved until you tap <span className="font-semibold">Generate Bill</span>.
           </p>
+          <OversellNotice lines={oversold} />
           <SaleBillPreview
             billNumber={nextBillNumber ?? null}
             billDate={entryDate}
@@ -425,6 +448,16 @@ export function AddSalePage() {
           )}
         </div>
       </StickyActionBar>
+
+      <ConfirmDialog
+        open={confirmOversell}
+        title="Sell more than stock?"
+        message={`${oversoldSentence(oversold)}. If the pipes were made, enter that production too. Generate the bill anyway?`}
+        confirmLabel="Generate anyway"
+        danger={false}
+        onConfirm={handleGenerate}
+        onCancel={() => setConfirmOversell(false)}
+      />
 
       <BillPdfModal open={createdBill !== null} bill={createdBill} onClose={() => setCreatedBill(null)} />
     </div>

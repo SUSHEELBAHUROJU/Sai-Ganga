@@ -8,11 +8,15 @@ export type StockCountItem = {
   pack_kg: number | null
   num_bags: number | null
   quantity_kg: number
+  /** Why the count is more than expected — required by the form when it is. */
+  reason?: string | null
 }
 
 export type StockCount = {
   id: string
   count_date: string
+  /** "HH:MM:SS" when the count was taken; null = end of the day (older counts). */
+  count_time: string | null
   notes: string | null
   items: StockCountItem[]
 }
@@ -95,6 +99,7 @@ export function invalidateStockCheck(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: MY_COSTS_KEY })
   queryClient.invalidateQueries({ queryKey: ['raw_material_stock'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  queryClient.invalidateQueries({ queryKey: ['stock_audit'] })
   return counts
 }
 
@@ -105,7 +110,7 @@ export function useStockCounts() {
     queryFn: async (): Promise<StockCount[]> => {
       const { data, error } = await supabase
         .from('stock_counts')
-        .select('id, count_date, notes, items:stock_count_items(raw_material_type_id, entry_mode, pack_kg, num_bags, quantity_kg)')
+        .select('id, count_date, count_time, notes, items:stock_count_items(raw_material_type_id, entry_mode, pack_kg, num_bags, quantity_kg, reason)')
         .order('count_date', { ascending: false })
       if (error) throw error
       return (data ?? []) as unknown as StockCount[]
@@ -113,16 +118,17 @@ export function useStockCounts() {
   })
 }
 
-/** Most each material could have at the end of `date` if none was used — last
- *  count + everything received since — keyed by material id. */
-export function useExpectedRawMaterialStock(date: string) {
+/** Most each material could have at `date` `time` (end of day when no time)
+ *  if none was used — last count + everything received since — keyed by
+ *  material id. */
+export function useExpectedRawMaterialStock(date: string, time: string | null) {
   return useQuery({
-    queryKey: [...COUNTS_KEY, 'expected', date],
+    queryKey: [...COUNTS_KEY, 'expected', date, time],
     // Moves with every purchase, return and recycling entry, none of which
     // invalidate this key — always re-read when the count screen opens.
     staleTime: 0,
     queryFn: async (): Promise<Map<string, number>> => {
-      const { data, error } = await supabase.rpc('rpc_expected_raw_material_stock', { p_date: date })
+      const { data, error } = await supabase.rpc('rpc_expected_raw_material_stock', { p_date: date, p_time: time })
       if (error) throw error
       return new Map((data ?? []).map((row) => [row.raw_material_type_id, Number(row.expected_kg) || 0]))
     },
@@ -132,9 +138,10 @@ export function useExpectedRawMaterialStock(date: string) {
 export function useSaveStockCount() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { count_date: string; notes: string | null; items: StockCountItem[] }) => {
+    mutationFn: async (input: { count_date: string; count_time: string | null; notes: string | null; items: StockCountItem[] }) => {
       const { error } = await supabase.rpc('save_stock_count', {
         p_date: input.count_date,
+        p_time: input.count_time,
         p_notes: input.notes ?? '',
         p_items: input.items,
       })

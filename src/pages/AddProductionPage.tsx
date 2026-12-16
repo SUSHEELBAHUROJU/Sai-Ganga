@@ -1,21 +1,24 @@
 import { useState } from 'react'
-import { DateField } from '../components/DateField'
+import { RunTimeField } from '../components/RunTimeField'
 import { useEntryDate } from '../hooks/useEntryDate'
 import { ACTION_STYLES } from '../lib/actionColors'
+import { defaultRun, type RunTime } from '../lib/runTime'
 import { PipesTab } from './production/PipesTab'
 import { RecycledGranulesTab } from './production/RecycledGranulesTab'
 
 type Tab = 'pipes' | 'granules'
 
 export function AddProductionPage() {
-  const [entryDate, setEntryDate] = useEntryDate()
+  // ?date= from the dashboard's missed-day nudges seeds the start date.
+  const [initialDate] = useEntryDate()
+  const [run, setRun] = useState<RunTime>(() => defaultRun(initialDate))
   const [tab, setTab] = useState<Tab>('pipes')
 
   return (
     <div className="space-y-6 pb-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-3">
         <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Add Production</h2>
-        <DateField value={entryDate} onChange={setEntryDate} />
+        <RunTimeField value={run} onChange={setRun} />
       </div>
 
       <div className="flex gap-2 rounded-2xl border border-slate-200 bg-slate-100 p-1.5 dark:border-slate-800 dark:bg-slate-800">
@@ -50,10 +53,10 @@ export function AddProductionPage() {
         recycling form fields, etc).
       */}
       <div className={tab === 'pipes' ? '' : 'hidden'}>
-        <PipesTab entryDate={entryDate} />
+        <PipesTab run={run} />
       </div>
       <div className={tab === 'granules' ? '' : 'hidden'}>
-        <RecycledGranulesTab entryDate={entryDate} />
+        <RecycledGranulesTab run={run} />
       </div>
     </div>
   )

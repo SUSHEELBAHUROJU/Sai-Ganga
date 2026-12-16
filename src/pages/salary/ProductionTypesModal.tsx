@@ -1,9 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Modal } from '../../components/Modal'
-import { useProductionTypes, useSaveProductionType, salaryErrorMessage, type ProductionType } from '../../hooks/useSalary'
+import {
+  useProductionTypes,
+  useSaveProductionType,
+  salaryErrorMessage,
+  type ProductionType,
+  type StockLink,
+} from '../../hooks/useSalary'
 import { useToast } from '../../lib/toast'
 import { inputClass, labelClass } from './salaryHelpers'
+
+const LINK_LABEL: Record<Exclude<StockLink, null>, string> = {
+  pipes: 'Matches pipe production',
+  granules: 'Matches recycled granules',
+}
 
 const rateText = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 4 })} / kg`
 
@@ -20,6 +31,7 @@ export function ProductionTypesModal({ open, onClose }: { open: boolean; onClose
   const [editing, setEditing] = useState<ProductionType | 'new' | null>(null)
   const [name, setName] = useState('')
   const [rate, setRate] = useState('')
+  const [link, setLink] = useState<StockLink>(null)
 
   useEffect(() => {
     if (!open) setEditing(null)
@@ -29,6 +41,7 @@ export function ProductionTypesModal({ open, onClose }: { open: boolean; onClose
     setEditing(t)
     setName(t === 'new' ? '' : t.name)
     setRate(t === 'new' || t.default_rate_per_kg === 0 ? '' : String(t.default_rate_per_kg))
+    setLink(t === 'new' ? null : t.stock_link)
   }
 
   function handleSave() {
@@ -36,7 +49,7 @@ export function ProductionTypesModal({ open, onClose }: { open: boolean; onClose
     const text = rate.trim() || '0'
     if (!/^\d+(\.\d{1,4})?$/.test(text)) return showToast('Rate per kg: up to 4 decimals', 'error')
     save.mutate(
-      { id: editing === 'new' ? undefined : editing?.id, name: name.trim(), default_rate_per_kg: Number(text) },
+      { id: editing === 'new' ? undefined : editing?.id, name: name.trim(), default_rate_per_kg: Number(text), stock_link: link },
       {
         onSuccess: () => {
           showToast('Saved')
@@ -74,6 +87,7 @@ export function ProductionTypesModal({ open, onClose }: { open: boolean; onClose
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {t.default_rate_per_kg > 0 ? rateText(t.default_rate_per_kg) : 'No usual rate set'}
+                  {t.stock_link && ` · ${LINK_LABEL[t.stock_link]}`}
                 </p>
               </div>
               {t.is_active ? (
@@ -125,6 +139,21 @@ export function ProductionTypesModal({ open, onClose }: { open: boolean; onClose
                 className={inputClass}
                 placeholder="e.g. 2.50"
               />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Check against stock</span>
+              <select
+                value={link ?? ''}
+                onChange={(e) => setLink((e.target.value || null) as StockLink)}
+                className={inputClass}
+              >
+                <option value="">Don’t check</option>
+                <option value="pipes">Pipe production (Add Production → Pipes)</option>
+                <option value="granules">Recycled granules (Add Production → Granules)</option>
+              </select>
+              <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                Reports → Stock Check-up compares the operators’ kg with what was entered in stock.
+              </span>
             </label>
             <div className="flex gap-2">
               <button

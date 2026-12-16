@@ -11,6 +11,9 @@ export type NewProductionEntry = {
   pipe_product_id: string
   quantity: number
   notes?: string | null
+  /** Run start/end, local "YYYY-MM-DDTHH:MM"; the row's date follows the start. */
+  started_at: string
+  ended_at: string
 }
 
 function byDateKey(date: string) {
@@ -33,15 +36,15 @@ export function useProductionEntriesByDate(date: string) {
 }
 
 /**
- * Same date + same product must land in one row, not a duplicate — merge by
- * summing before we even reach the DB. The DB itself also enforces this (a
+ * Same product in the same run must land in one row, not a duplicate — merge
+ * by summing before we even reach the DB. The DB itself also enforces this (a
  * unique constraint + an atomic add-on-conflict RPC), so this pre-merge is a
  * defense-in-depth / fewer-round-trips optimization, not the only guard.
  */
-function mergeByDateAndProduct(rows: NewProductionEntry[]): NewProductionEntry[] {
+function mergeByRunAndProduct(rows: NewProductionEntry[]): NewProductionEntry[] {
   const merged = new Map<string, NewProductionEntry>()
   for (const row of rows) {
-    const key = `${row.entry_date}:${row.pipe_product_id}`
+    const key = `${row.started_at}:${row.ended_at}:${row.pipe_product_id}`
     const existing = merged.get(key)
     if (existing) {
       existing.quantity += row.quantity
@@ -67,13 +70,15 @@ export function useAddProductionEntries() {
     retry: 2,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
     mutationFn: async (rows: NewProductionEntry[]) => {
-      const merged = mergeByDateAndProduct(rows)
+      const merged = mergeByRunAndProduct(rows)
       const { data, error } = await supabase.rpc('add_production_quantities_batch', {
         p_rows: merged.map((row) => ({
           entry_date: row.entry_date,
           pipe_product_id: row.pipe_product_id,
           quantity: row.quantity,
           notes: row.notes ?? null,
+          started_at: row.started_at,
+          ended_at: row.ended_at,
         })),
       })
       if (error) throw error
@@ -87,6 +92,8 @@ export function useAddProductionEntries() {
       queryClient.invalidateQueries({ queryKey: ['finished_goods_stock'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['records'] })
+      queryClient.invalidateQueries({ queryKey: ['stock_check_report'] })
+      queryClient.invalidateQueries({ queryKey: ['stock_audit'] })
     },
   })
 }

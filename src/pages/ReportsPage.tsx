@@ -4,6 +4,8 @@ import {
   ChartLine,
   ClipboardList,
   HandCoins,
+  ListChecks,
+  ArrowLeftRight,
   ReceiptIndianRupee,
   TrendingUp,
   Warehouse,
@@ -16,6 +18,8 @@ import { ReceivablesTab } from './reports/ReceivablesTab'
 import { ExpenseReportTab } from './reports/ExpenseReportTab'
 import { SalesReportTab } from './reports/SalesReportTab'
 import { CostPerKgTab } from './reports/CostPerKgTab'
+import { StockCheckupTab } from './reports/StockCheckupTab'
+import { StockMovementTab } from './reports/StockMovementTab'
 import { DateRangeField } from '../components/DateRangeField'
 import { HubGroup, HubSectionHeader, HubTile } from '../components/Hub'
 import { useHubSection } from '../hooks/useHubSection'
@@ -84,6 +88,22 @@ const REPORTS = {
     iconClass: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
     render: () => <CurrentStockView />,
   },
+  stock_movement: {
+    title: 'Stock Movement',
+    description: 'Opening, in, out and closing — day by day',
+    icon: ArrowLeftRight,
+    iconClass: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+    usesSharedRange: true,
+    render: (r) => <StockMovementTab fromDate={r.fromDate} toDate={r.toDate} />,
+  },
+  stock_checkup: {
+    title: 'Stock Check-up',
+    description: 'Missing, doubled or mismatched entries',
+    icon: ListChecks,
+    iconClass: 'bg-orange-100 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300',
+    usesSharedRange: true,
+    render: (r) => <StockCheckupTab fromDate={r.fromDate} toDate={r.toDate} />,
+  },
   cost_per_kg: {
     title: 'Cost of 1 kg Pipe',
     description: 'How much 1 kg pipe costs you to make',
@@ -101,7 +121,7 @@ const GROUPS: { title: string; keys: ReportKey[] }[] = [
   { title: 'Daily Work', keys: ['daily', 'monthly'] },
   { title: 'Sales & Money', keys: ['sales_report', 'dues'] },
   { title: 'Expenses', keys: ['expense_report'] },
-  { title: 'Stock & Cost', keys: ['stock', 'cost_per_kg'] },
+  { title: 'Stock & Cost', keys: ['stock', 'stock_movement', 'stock_checkup', 'cost_per_kg'] },
 ]
 
 export function ReportsPage() {

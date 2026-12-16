@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { formatExpensePeriod } from '../lib/expensePeriod'
+import { formatRun } from '../lib/runTime'
 import type { Database } from '../types/database'
 import { formatQty, formatPipeProductLabel, piecesToKg, scrapUsedForGranules, formatRupees } from '../lib/format'
 
@@ -119,7 +120,7 @@ export function describeRecord(record: EntryRecord): {
       const kg = p ? piecesToKg(record.row.quantity, p.weight_kg) : 0
       return {
         title: p ? formatPipeProductLabel(p.diameter_inches, p.weight_kg) : 'Unknown product',
-        subtitle: null,
+        subtitle: formatRun(record.row.started_at, record.row.ended_at),
         amount: `${formatQty(record.row.quantity)} pcs`,
         amountKgPcs: { kg, pcs: record.row.quantity },
       }
@@ -158,7 +159,9 @@ export function describeRecord(record: EntryRecord): {
       return {
         title: granuleProduct,
         subtitle:
-          [bagInfo, scrapUsed ?? (sourceName ? `Source: ${sourceName}` : null)].filter(Boolean).join(' • ') || null,
+          [formatRun(record.row.started_at, record.row.ended_at), bagInfo, scrapUsed ?? (sourceName ? `Source: ${sourceName}` : null)]
+            .filter(Boolean)
+            .join(' • ') || null,
         amount: `${formatQty(record.row.total_output_kg ?? 0)} kg`,
         amountKgPcs: null,
       }

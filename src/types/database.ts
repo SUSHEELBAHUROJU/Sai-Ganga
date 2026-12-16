@@ -495,6 +495,8 @@ export type Database = {
       }
       production_entries: {
         Row: {
+          started_at: string | null
+          ended_at: string | null
           created_at: string
           created_by: string | null
           entry_date: string
@@ -505,6 +507,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          started_at?: string | null
+          ended_at?: string | null
           created_at?: string
           created_by?: string | null
           entry_date?: string
@@ -515,6 +519,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          started_at?: string | null
+          ended_at?: string | null
           created_at?: string
           created_by?: string | null
           entry_date?: string
@@ -750,6 +756,8 @@ export type Database = {
       }
       recycling_entries: {
         Row: {
+          started_at: string | null
+          ended_at: string | null
           created_at: string
           created_by: string | null
           entry_date: string
@@ -766,6 +774,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          started_at?: string | null
+          ended_at?: string | null
           created_at?: string
           created_by?: string | null
           entry_date?: string
@@ -782,6 +792,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          started_at?: string | null
+          ended_at?: string | null
           created_at?: string
           created_by?: string | null
           entry_date?: string
@@ -1025,6 +1037,7 @@ export type Database = {
       }
       salary_production_types: {
         Row: {
+          stock_link: string | null
           created_at: string
           default_rate_per_kg: number
           id: string
@@ -1034,6 +1047,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          stock_link?: string | null
           created_at?: string
           default_rate_per_kg?: number
           id?: string
@@ -1043,6 +1057,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          stock_link?: string | null
           created_at?: string
           default_rate_per_kg?: number
           id?: string
@@ -1436,6 +1451,7 @@ export type Database = {
       }
       stock_count_items: {
         Row: {
+          reason: string | null
           count_id: string
           created_at: string
           entry_mode: string
@@ -1447,6 +1463,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          reason?: string | null
           count_id: string
           created_at?: string
           entry_mode: string
@@ -1458,6 +1475,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          reason?: string | null
           count_id?: string
           created_at?: string
           entry_mode?: string
@@ -1494,6 +1512,7 @@ export type Database = {
       }
       stock_counts: {
         Row: {
+          count_time: string | null
           count_date: string
           created_at: string
           created_by: string | null
@@ -1502,6 +1521,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          count_time?: string | null
           count_date: string
           created_at?: string
           created_by?: string | null
@@ -1510,6 +1530,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          count_time?: string | null
           count_date?: string
           created_at?: string
           created_by?: string | null
@@ -1710,6 +1731,64 @@ export type Database = {
       }
     }
     Functions: {
+      resync_bill_sales: {
+        Args: { p_bill_id: string }
+        Returns: undefined
+      }
+      rpc_bill_sales_mismatches: {
+        Args: never
+        Returns: {
+          bill_date: string
+          bill_id: string
+          bill_number: string
+          bill_pcs: number
+          customer_name: string
+          diameter_inches: number
+          pipe_product_id: string
+          stock_pcs: number
+          weight_kg: number
+        }[]
+      }
+      rpc_daily_stock_movement: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          closing: number
+          counted: number | null
+          day: string
+          diameter_inches: number | null
+          inward: number
+          item_id: string
+          item_kind: string
+          item_name: string | null
+          opening: number
+          outward: number
+          weight_kg: number | null
+        }[]
+      }
+      rpc_possible_duplicate_recycling: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          first_date: string
+          first_id: string
+          first_kg: number
+          runs_overlap: boolean
+          same_kg: boolean
+          scrap_name: string
+          second_date: string
+          second_id: string
+          second_kg: number
+          source_scrap_type_id: string
+        }[]
+      }
+      rpc_production_reconciliation: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          day: string
+          operator_kg: number
+          stock_kg: number
+          stock_link: string
+        }[]
+      }
       add_production_quantities_batch: {
         Args: { p_rows: Json }
         Returns: {
@@ -1947,7 +2026,7 @@ export type Database = {
         }[]
       }
       rpc_expected_raw_material_stock: {
-        Args: { p_date: string }
+        Args: { p_date: string; p_time?: string | null }
         Returns: {
           expected_kg: number
           raw_material_type_id: string
@@ -2109,7 +2188,7 @@ export type Database = {
         Returns: undefined
       }
       save_stock_count: {
-        Args: { p_date: string; p_items: Json; p_notes: string }
+        Args: { p_date: string; p_items: Json; p_notes: string; p_time?: string | null }
         Returns: {
           count_date: string
           created_at: string

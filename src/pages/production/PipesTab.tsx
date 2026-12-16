@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { usePipeProducts } from '../../hooks/usePipeProducts'
 import { useAddProductionEntries, useProductionEntriesByDate } from '../../hooks/useProductionEntries'
 import { PipeLineItemForm, type PendingLine } from '../../components/PipeLineItemForm'
@@ -11,16 +12,20 @@ import { formatDateLabel } from '../../lib/date'
 import { piecesToKg, formatPipeProductLabel, formatQty } from '../../lib/format'
 import { LastEntryCard } from '../../components/LastEntryCard'
 import { useLastProduction } from '../../hooks/useDashboard'
+import { rememberRunTimes, runProblem, runsOverlap, runTimestamps, formatRun, type RunTime } from '../../lib/runTime'
 
 type Line = PendingLine & { localId: string }
 type ProductSummaryRow = { label: string; pcs: number; kg: number }
 
-export function PipesTab({ entryDate }: { entryDate: string }) {
+export function PipesTab({ run }: { run: RunTime }) {
+  const entryDate = run.startDate
   const { data: pipeProducts, isLoading } = usePipeProducts()
   const addEntries = useAddProductionEntries()
   const { showToast } = useToast()
 
   const [lines, setLines] = useState<Line[]>([])
+  // Lines whose pipe is already recorded for a run overlapping this one.
+  const [repeats, setRepeats] = useState<string[] | null>(null)
 
   const { data: todayEntries } = useProductionEntriesByDate(entryDate)
   const { data: lastProduction, isLoading: loadingLast } = useLastProduction()
@@ -61,15 +66,40 @@ export function PipesTab({ entryDate }: { entryDate: string }) {
 
   function handleSave() {
     if (lines.length === 0) return
+    const problem = runProblem(run)
+    if (problem) {
+      showToast(problem, 'error')
+      return
+    }
+    // Saving the same pipe for the same run again adds to it — usually a
+    // batch entered twice, so ask first.
+    const times = runTimestamps(run)
+    const found = lines.flatMap((l) =>
+      (todayEntries ?? [])
+        .filter((e) => e.pipe_product_id === l.pipeProductId && runsOverlap(e, times))
+        .map((e) => `${l.label}: ${formatQty(e.quantity)} pcs already saved for ${formatRun(e.started_at, e.ended_at)}`),
+    )
+    if (found.length > 0) {
+      setRepeats(found)
+      return
+    }
+    save()
+  }
+
+  function save() {
+    setRepeats(null)
+    const times = runTimestamps(run)
     addEntries.mutate(
       lines.map((l) => ({
         entry_date: entryDate,
         pipe_product_id: l.pipeProductId,
         quantity: l.quantity,
+        ...times,
       })),
       {
         onSuccess: () => {
           showToast('Production Added!')
+          rememberRunTimes(run)
           setLines([])
         },
         onError: () => showToast('Could not save production', 'error'),
@@ -125,6 +155,16 @@ export function PipesTab({ entryDate }: { entryDate: string }) {
           label={`Save Production${lines.length > 0 ? ` (${lines.length})` : ''}`}
         />
       </StickyActionBar>
+
+      <ConfirmDialog
+        open={repeats !== null}
+        title="Already saved for this time?"
+        message={`${(repeats ?? []).join('. ')}. Saving adds these pieces on top. Save only if this is more production, not the same batch again.`}
+        confirmLabel="Save anyway"
+        danger={false}
+        onConfirm={save}
+        onCancel={() => setRepeats(null)}
+      />
 
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <h3 className="mb-3 text-sm font-semibold text-slate-500 dark:text-slate-400">

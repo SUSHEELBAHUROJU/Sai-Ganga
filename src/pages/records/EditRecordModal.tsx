@@ -29,7 +29,7 @@ function editErrorMessage(kind: RecordKind, error: unknown): string {
   const code = (error as { code?: string } | null | undefined)?.code
   if (code === '23505') {
     return kind === 'production'
-      ? 'An entry already exists for that date and product — edit that entry instead.'
+      ? 'This pipe is already saved for that date and time — edit that entry instead.'
       : kind === 'sale'
         ? 'An entry already exists for that date, product and customer — edit that entry instead.'
         : 'An entry already exists for that combination — edit that entry instead.'

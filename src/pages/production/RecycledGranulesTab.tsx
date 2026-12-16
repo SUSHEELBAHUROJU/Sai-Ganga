@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Chip } from '../../components/Chip'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Field } from '../../components/Field'
 import { StickyActionBar } from '../../components/StickyActionBar'
 import { SaveButton } from '../../components/SaveButton'
@@ -12,7 +13,13 @@ import {
 import { useScrapTypes } from '../../hooks/useScrapTypes'
 import { useScrapStock } from '../../hooks/useStock'
 import { formatQty, scrapUsedForGranules } from '../../lib/format'
-import { useAddGranulesRecyclingEntry } from '../../hooks/useRecyclingEntries'
+import {
+  findSimilarRecyclingEntries,
+  useAddGranulesRecyclingEntry,
+  type NewGranulesRecyclingEntry,
+} from '../../hooks/useRecyclingEntries'
+import { formatShortDate } from '../../lib/date'
+import { formatRun, rememberRunTimes, runProblem, runTimestamps, type RunTime } from '../../lib/runTime'
 import { ACTION_STYLES } from '../../lib/actionColors'
 import { useToast } from '../../lib/toast'
 import { firstError, validateQuantity } from '../../lib/validate'
@@ -22,7 +29,8 @@ import { useLastGranules } from '../../hooks/useDashboard'
 const recyclingStyle = ACTION_STYLES.recycling
 const recyclingAccentClass = `${recyclingStyle.text} ${recyclingStyle.textDark} bg-current/10 hover:bg-current/20`
 
-export function RecycledGranulesTab({ entryDate }: { entryDate: string }) {
+export function RecycledGranulesTab({ run }: { run: RunTime }) {
+  const entryDate = run.startDate
   const { data: scrapTypes } = useScrapTypes()
   const { data: scrapStock } = useScrapStock()
   const addGranulesEntry = useAddGranulesRecyclingEntry()
@@ -32,10 +40,13 @@ export function RecycledGranulesTab({ entryDate }: { entryDate: string }) {
   const [sourceScrapTypeId, setSourceScrapTypeId] = useState('')
   const [output, setOutput] = useState<GranuleOutput>(EMPTY_GRANULE_OUTPUT)
   const [notes, setNotes] = useState('')
+  // An entry that looks like this one saved already, waiting for a yes.
+  const [pending, setPending] = useState<{ input: NewGranulesRecyclingEntry; message: string } | null>(null)
+  const [checking, setChecking] = useState(false)
 
   const activeScrapTypes = (scrapTypes ?? []).filter((t) => t.is_active)
   const producedKg = granuleTotalKg(output)
-  const isPending = addGranulesEntry.isPending
+  const isPending = addGranulesEntry.isPending || checking
 
   // What this batch takes off scrap stock: granules ÷ (1 − loss %), the same
   // rule the scrap_stock view deducts by.
@@ -50,7 +61,12 @@ export function RecycledGranulesTab({ entryDate }: { entryDate: string }) {
     setNotes('')
   }
 
-  function handleSave() {
+  async function handleSave() {
+    const runIssue = runProblem(run)
+    if (runIssue) {
+      showToast(runIssue, 'error')
+      return
+    }
     if (!sourceScrapTypeId) {
       showToast('Choose a source material', 'error')
       return
@@ -69,24 +85,52 @@ export function RecycledGranulesTab({ entryDate }: { entryDate: string }) {
       return
     }
 
-    addGranulesEntry.mutate(
-      {
-        entry_date: entryDate,
-        source_scrap_type_id: sourceScrapTypeId,
-        output_entry_mode: output.mode,
-        output_pack_kg: output.mode === 'bag' ? output.packKg : null,
-        num_bags: output.mode === 'bag' ? Number(output.numBags) : null,
-        total_output_kg: producedKg,
-        notes: notes.trim() || null,
-      },
-      {
+    const input: NewGranulesRecyclingEntry = {
+      entry_date: entryDate,
+      source_scrap_type_id: sourceScrapTypeId,
+      output_entry_mode: output.mode,
+      output_pack_kg: output.mode === 'bag' ? output.packKg : null,
+      num_bags: output.mode === 'bag' ? Number(output.numBags) : null,
+      total_output_kg: producedKg,
+      notes: notes.trim() || null,
+      ...runTimestamps(run),
+    }
+
+    // The same batch saved twice adds its granules twice — ask first.
+    setChecking(true)
+    try {
+      const similar = await findSimilarRecyclingEntries(input)
+      if (similar.length > 0) {
+        const lines = similar.map(
+          (e) =>
+            `${formatQty(Number(e.total_output_kg))} kg on ${formatShortDate(e.entry_date)}${
+              e.started_at ? ` (${formatRun(e.started_at, e.ended_at)})` : ''
+            }`,
+        )
+        setPending({
+          input,
+          message: `${sourceType?.name ?? 'This scrap'} already has ${lines.join(', ')}. Save only if this is a different batch.`,
+        })
+        return
+      }
+    } catch {
+      // The check is a safety net; a failed lookup shouldn't block saving.
+    } finally {
+      setChecking(false)
+    }
+    save(input)
+  }
+
+  function save(input: NewGranulesRecyclingEntry) {
+    setPending(null)
+    addGranulesEntry.mutate(input, {
         onSuccess: () => {
           showToast('Recycling Added!')
+          rememberRunTimes(run)
           resetForm()
         },
         onError: () => showToast('Could not save recycling entry', 'error'),
-      },
-    )
+    })
   }
 
   return (
@@ -177,11 +221,21 @@ export function RecycledGranulesTab({ entryDate }: { entryDate: string }) {
       <StickyActionBar>
         <SaveButton
           accent="recycling"
-          onClick={handleSave}
+          onClick={() => void handleSave()}
           pending={isPending}
           label="Save Recycling Entry"
         />
       </StickyActionBar>
+
+      <ConfirmDialog
+        open={pending !== null}
+        title="Possible duplicate entry"
+        message={pending?.message ?? ''}
+        confirmLabel="Save anyway"
+        danger={false}
+        onConfirm={() => pending && save(pending.input)}
+        onCancel={() => setPending(null)}
+      />
     </div>
   )
 }

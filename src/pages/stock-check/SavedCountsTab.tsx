@@ -7,6 +7,7 @@ import { useStockCounts, useDeleteStockCount, type StockCount } from '../../hook
 import { useToast } from '../../lib/toast'
 import { formatDateLabel } from '../../lib/date'
 import { formatQty } from '../../lib/format'
+import { formatClock } from '../../lib/runTime'
 import { StockDetails, StockLoadError, stockPrimary, stockSecondary } from './weekParts'
 
 export function SavedCountsTab({
@@ -78,13 +79,13 @@ export function SavedCountsTab({
         return (
           <StockDetails
             key={count.id}
-            title={formatDateLabel(count.count_date)}
+            title={`${formatDateLabel(count.count_date)}${count.count_time ? ` · ${formatClock(count.count_time.slice(0, 5))}` : ''}`}
             value={`${formatQty(totalKg)} kg`}
             initiallyOpen={count.count_date === highlightDate}
           >
             <dl className="space-y-2">
               {count.items.map((item) => (
-                <div key={item.raw_material_type_id} className="flex items-baseline justify-between gap-3 text-sm">
+                <div key={item.raw_material_type_id} className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
                   <dt className="min-w-0 break-words text-slate-700 dark:text-slate-300">
                     {names.get(item.raw_material_type_id) ?? 'Unknown material'}
                     {item.entry_mode === 'bag' && (
@@ -94,6 +95,9 @@ export function SavedCountsTab({
                     )}
                   </dt>
                   <dd className="shrink-0 font-semibold text-slate-900 dark:text-slate-100">{formatQty(item.quantity_kg)} kg</dd>
+                  {item.reason && (
+                    <dd className="w-full basis-full text-xs text-amber-800 dark:text-amber-300">More than expected: {item.reason}</dd>
+                  )}
                 </div>
               ))}
             </dl>

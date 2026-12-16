@@ -14,6 +14,8 @@ import type {
 } from '../../hooks/useRecords'
 import type { EntryMode } from '../../hooks/useRawMaterialPurchases'
 import { DateField } from '../../components/DateField'
+import { RunTimeField } from '../../components/RunTimeField'
+import { defaultRun, runFromTimestamps, runProblem, runTimestamps, type RunTime } from '../../lib/runTime'
 import { Chip } from '../../components/Chip'
 import { Field } from '../../components/Field'
 import { PackSizeField } from '../../components/PackSizeField'
@@ -57,6 +59,56 @@ function DateRow({ value, onChange }: { value: string; onChange: (v: string) => 
 }
 
 /**
+ * When a production / recycling entry happened: its run (start → end) when
+ * one was recorded, else just its date with a way to add the run.
+ */
+function WhenRow({
+  entryDate,
+  run,
+  onDate,
+  onRun,
+}: {
+  entryDate: string
+  run: RunTime | null
+  onDate: (v: string) => void
+  onRun: (run: RunTime | null) => void
+}) {
+  if (run) {
+    return (
+      <div className="space-y-1.5">
+        <RunTimeField value={run} onChange={onRun} />
+        <button
+          type="button"
+          onClick={() => onRun(null)}
+          className="min-h-10 text-sm font-medium text-slate-600 underline-offset-2 hover:underline dark:text-slate-400"
+        >
+          Remove time — keep date only
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-1.5">
+      <DateRow value={entryDate} onChange={onDate} />
+      <button
+        type="button"
+        onClick={() => onRun(defaultRun(entryDate))}
+        className="min-h-10 text-sm font-semibold text-teal-700 underline-offset-2 hover:underline dark:text-teal-400"
+      >
+        + Add start and end time
+      </button>
+    </div>
+  )
+}
+
+/** The date and run columns of a patch; null when the run can't be saved. */
+function whenPatch(entryDate: string, run: RunTime | null) {
+  if (!run) return { entry_date: entryDate, started_at: null, ended_at: null }
+  if (runProblem(run)) return null
+  return { entry_date: run.startDate, ...runTimestamps(run) }
+}
+
+/**
  * Seed the rate field of a purchase edit form. Rows recorded before purchases
  * were priced per kg only stored a total, so fall back to the rate that total
  * implies — the figure stays editable and the cost recomputes from it.
@@ -86,15 +138,17 @@ export function EditProductionForm({ row, onChange }: EditFormProps<ProductionRe
   const [productId, setProductId] = useState(row.pipe_product_id)
   const [quantity, setQuantity] = useState(String(row.quantity))
   const [notes, setNotes] = useState(row.notes ?? '')
+  const [run, setRun] = useState<RunTime | null>(runFromTimestamps(row.started_at, row.ended_at))
 
-  function emit(next: { entryDate?: string; productId?: string; quantity?: string; notes?: string }) {
+  function emit(next: { entryDate?: string; productId?: string; quantity?: string; notes?: string; run?: RunTime | null }) {
     const date = next.entryDate ?? entryDate
     const pipe = next.productId ?? productId
     const qty = Number(next.quantity ?? quantity)
     const note = next.notes ?? notes
+    const when = whenPatch(date, 'run' in next ? (next.run ?? null) : run)
     onChange(
-      qty > 0 && pipe
-        ? { entry_date: date, pipe_product_id: pipe, quantity: qty, notes: note.trim() || null }
+      qty > 0 && pipe && when
+        ? { ...when, pipe_product_id: pipe, quantity: qty, notes: note.trim() || null }
         : null,
     )
   }
@@ -105,11 +159,17 @@ export function EditProductionForm({ row, onChange }: EditFormProps<ProductionRe
 
   return (
     <FormShell>
-      <DateRow
-        value={entryDate}
-        onChange={(v) => {
+      <WhenRow
+        entryDate={entryDate}
+        run={run}
+        onDate={(v) => {
           setEntryDate(v)
           emit({ entryDate: v })
+        }}
+        onRun={(next) => {
+          setRun(next)
+          if (next) setEntryDate(next.startDate)
+          emit({ run: next, entryDate: next?.startDate })
         }}
       />
       <PipeProductPicker
@@ -244,6 +304,7 @@ export function EditRecyclingForm({ row, onChange }: EditFormProps<RecyclingReco
     directKg: row.output_entry_mode === 'direct_kg' ? String(row.total_output_kg ?? '') : '',
   })
   const [notes, setNotes] = useState(row.notes ?? '')
+  const [run, setRun] = useState<RunTime | null>(runFromTimestamps(row.started_at, row.ended_at))
 
   const selectableScrapTypes = (scrapTypes ?? []).filter(
     (t) => t.is_active || t.id === sourceScrapTypeId,
@@ -254,14 +315,16 @@ export function EditRecyclingForm({ row, onChange }: EditFormProps<RecyclingReco
     sourceScrapTypeId?: string
     output?: GranuleOutput
     notes?: string
+    run?: RunTime | null
   }) {
     const date = next.entryDate ?? entryDate
     const src = next.sourceScrapTypeId ?? sourceScrapTypeId
     const out = next.output ?? output
     const producedValue = granuleTotalKg(out)
     const note = next.notes ?? notes
+    const when = whenPatch(date, 'run' in next ? (next.run ?? null) : run)
 
-    if (!src) {
+    if (!src || !when) {
       onChange(null)
       return
     }
@@ -271,7 +334,7 @@ export function EditRecyclingForm({ row, onChange }: EditFormProps<RecyclingReco
     onChange(
       outputValid
         ? {
-            entry_date: date,
+            ...when,
             source_scrap_type_id: src,
             output_mode: 'granules',
             output_entry_mode: out.mode,
@@ -288,11 +351,17 @@ export function EditRecyclingForm({ row, onChange }: EditFormProps<RecyclingReco
 
   return (
     <FormShell>
-      <DateRow
-        value={entryDate}
-        onChange={(v) => {
+      <WhenRow
+        entryDate={entryDate}
+        run={run}
+        onDate={(v) => {
           setEntryDate(v)
           emit({ entryDate: v })
+        }}
+        onRun={(next) => {
+          setRun(next)
+          if (next) setEntryDate(next.startDate)
+          emit({ run: next, entryDate: next?.startDate })
         }}
       />
       <div>

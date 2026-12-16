@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
+import { findOversold, OversellNotice } from './OversellNotice'
+import { useFinishedGoodsStock } from '../hooks/useStock'
 import { Modal } from './Modal'
 import { Field } from './Field'
 import { Plus, Trash2, Save, Lock, Unlock, ChevronDown, ChevronUp } from 'lucide-react'
@@ -55,6 +57,7 @@ export function EditBillModal({ open, bill, onClose }: EditBillModalProps) {
   const { data: customers } = useCustomers()
   const { data: pipeProducts } = usePipeProducts()
   const { data: allBills } = useBills()
+  const { data: finishedGoods } = useFinishedGoodsStock()
   const updateBill = useUpdateBill()
   const { showToast } = useToast()
 
@@ -78,6 +81,29 @@ export function EditBillModal({ open, bill, onClose }: EditBillModalProps) {
   // Customer details are rarely what's being corrected, so they sit collapsed
   // behind a one-line summary and the line items get the first screen.
   const [customerOpen, setCustomerOpen] = useState(false)
+  // Save was tapped once with pipes beyond stock; the second tap saves.
+  const [oversellSeen, setOversellSeen] = useState(false)
+
+  // Sizes this edit takes beyond stock: only the pieces added on top of what
+  // the bill already held come out of stock now.
+  const oversold = useMemo(() => {
+    if (!bill) return []
+    const before = new Map<string, number>()
+    for (const l of parseLineItems(bill.line_items)) {
+      if (l.pipe_product_id) before.set(l.pipe_product_id, (before.get(l.pipe_product_id) ?? 0) + (Number(l.quantity_pcs) || 0))
+    }
+    const wanted = new Map<string, { label: string; pcs: number }>()
+    for (const l of lineItems) {
+      if (!l.pipe_product_id || !l.quantity_pcs) continue
+      const prev = wanted.get(l.pipe_product_id)
+      wanted.set(l.pipe_product_id, { label: l.description, pcs: (prev?.pcs ?? 0) + Number(l.quantity_pcs) })
+    }
+    for (const [id, w] of wanted) if (w.pcs <= (before.get(id) ?? 0)) wanted.delete(id)
+    return findOversold(wanted, (id) => {
+      const row = finishedGoods?.find((p) => p.pipe_product_id === id)
+      return row ? Number(row.current_stock ?? 0) + (before.get(id) ?? 0) : null
+    })
+  }, [bill, lineItems, finishedGoods])
 
   useEffect(() => {
     if (open && bill) {
@@ -95,6 +121,7 @@ export function EditBillModal({ open, bill, onClose }: EditBillModalProps) {
       setGlobalRate('')
       setLineItems(parseLineItems(bill.line_items))
       setCustomerOpen(!bill.customer_name)
+      setOversellSeen(false)
     }
   }, [open, bill])
 
@@ -291,6 +318,12 @@ export function EditBillModal({ open, bill, onClose }: EditBillModalProps) {
 
     if (validLines.length === 0) {
       showToast('Please add at least one line item with weight/price', 'error')
+      return
+    }
+
+    if (oversold.length > 0 && !oversellSeen) {
+      setOversellSeen(true)
+      showToast('More pipes than in stock — check the warning, then tap Save again', 'error')
       return
     }
 
@@ -704,6 +737,8 @@ export function EditBillModal({ open, bill, onClose }: EditBillModalProps) {
           placeholder="e.g. Payment due in 15 days"
         />
 
+        <OversellNotice lines={oversold} />
+
         {/*
           Pinned to the bottom of the sheet so the running total and Save are
           always in reach while editing items, instead of a scroll away. The
@@ -730,7 +765,7 @@ export function EditBillModal({ open, bill, onClose }: EditBillModalProps) {
             className="flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-5 py-2 text-base font-bold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
-            {updateBill.isPending ? 'Saving…' : 'Save Bill'}
+            {updateBill.isPending ? 'Saving…' : oversellSeen && oversold.length > 0 ? 'Save anyway' : 'Save Bill'}
           </button>
         </div>
       </form>

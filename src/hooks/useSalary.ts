@@ -39,7 +39,11 @@ export type ProductionType = {
   default_rate_per_kg: number
   sort_order: number
   is_active: boolean
+  /** Stock figure this work should match in Reports → Stock Check-up. */
+  stock_link: StockLink
 }
+
+export type StockLink = 'pipes' | 'granules' | null
 
 function invalidateSalary(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['salary'] })
@@ -194,11 +198,15 @@ export function useProductionTypes() {
     queryFn: async (): Promise<ProductionType[]> => {
       const { data, error } = await supabase
         .from('salary_production_types')
-        .select('id, name, default_rate_per_kg, sort_order, is_active')
+        .select('id, name, default_rate_per_kg, sort_order, is_active, stock_link')
         .order('sort_order')
         .order('name')
       if (error) throw error
-      return (data ?? []).map((t) => ({ ...t, default_rate_per_kg: Number(t.default_rate_per_kg) }))
+      return (data ?? []).map((t) => ({
+        ...t,
+        default_rate_per_kg: Number(t.default_rate_per_kg),
+        stock_link: (t.stock_link === 'pipes' || t.stock_link === 'granules' ? t.stock_link : null) as StockLink,
+      }))
     },
   })
 }
@@ -206,7 +214,13 @@ export function useProductionTypes() {
 export function useSaveProductionType() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { id?: string; name: string; default_rate_per_kg: number; is_active?: boolean }) => {
+    mutationFn: async (input: {
+      id?: string
+      name: string
+      default_rate_per_kg: number
+      is_active?: boolean
+      stock_link?: StockLink
+    }) => {
       if (input.id) {
         const { id, ...patch } = input
         const { error } = await supabase.from('salary_production_types').update(patch).eq('id', id)
@@ -221,11 +235,15 @@ export function useSaveProductionType() {
       const { error } = await supabase.from('salary_production_types').insert({
         name: input.name,
         default_rate_per_kg: input.default_rate_per_kg,
+        stock_link: input.stock_link ?? null,
         sort_order: (last?.[0]?.sort_order ?? 0) + 1,
       })
       if (error) throw error
     },
-    onSuccess: () => invalidateSalary(queryClient),
+    onSuccess: () => {
+      invalidateSalary(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['stock_audit'] })
+    },
   })
 }
 

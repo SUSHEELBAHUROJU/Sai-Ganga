@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, Clock } from 'lucide-react'
 import { DateField } from '../../components/DateField'
 import { Field } from '../../components/Field'
 import { StickyActionBar } from '../../components/StickyActionBar'
@@ -30,6 +30,16 @@ function initialLine(type: RawMaterialType, item: StockCountItem | undefined): L
   }
 }
 
+/** Counted this much over expected (kg) needs a reason; under it is normal rounding. */
+const GAIN_TOLERANCE_KG = 0.5
+
+const REASON_CHOICES = ['Earlier count was wrong', 'Bags not counted last time', 'Bag weight is different']
+
+function nowHHMM(): string {
+  const d = new Date()
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 function measuredKg(line: LineInput): number | null {
   const value = line.mode === 'bag' ? line.bags : line.kg
   const amount = Number(value)
@@ -58,8 +68,13 @@ export function EnterCountTab({
   const [countDate, setCountDate] = useState(editing?.count_date ?? todayISODate)
   const [lines, setLines] = useState<Record<string, LineInput>>({})
   const [notes, setNotes] = useState(editing?.notes ?? '')
+  // Older counts have no time (= end of day); a new count starts at now.
+  const [countTime, setCountTime] = useState(editing ? (editing.count_time?.slice(0, 5) ?? '') : nowHHMM())
+  const [reasons, setReasons] = useState<Record<string, string>>(() =>
+    Object.fromEntries((editing?.items ?? []).filter((i) => i.reason).map((i) => [i.raw_material_type_id, i.reason ?? ''])),
+  )
   const [showStock, setShowStock] = useState(false)
-  const expected = useExpectedRawMaterialStock(countDate)
+  const expected = useExpectedRawMaterialStock(countDate, countTime || null)
 
   const activeTypes = (materials.data ?? []).filter((type) => type.is_active)
   const rows = activeTypes.map((type) => {
@@ -77,11 +92,22 @@ export function EnterCountTab({
 
   function handleSave() {
     if (clash || saveCount.isPending) return
+    if (!editing && !countTime) {
+      showToast('Enter the time the stock was counted', 'error')
+      return
+    }
     // Keep previously counted materials that have since been hidden in Settings.
     const items = editing?.items.filter((item) => !activeTypes.some((type) => type.id === item.raw_material_type_id)) ?? []
     for (const { type, line, kg } of rows) {
       if (kg === null || !Number.isFinite(kg)) {
         showToast(`Enter the stock left for ${type.name}. Use 0 if none is left.`, 'error')
+        return
+      }
+      const expectedKg = expected.data?.get(type.id)
+      const gain = expectedKg === undefined ? 0 : kg - expectedKg
+      const reason = (reasons[type.id] ?? '').trim()
+      if (gain > GAIN_TOLERANCE_KG && !reason) {
+        showToast(`${type.name} is ${formatQty(gain)} kg more than expected. Add the missing entry, or say why.`, 'error')
         return
       }
       items.push({
@@ -90,11 +116,12 @@ export function EnterCountTab({
         pack_kg: line.mode === 'bag' ? Number(line.packKg) : null,
         num_bags: line.mode === 'bag' ? Number(line.bags) : null,
         quantity_kg: Math.round(kg * 100) / 100,
+        reason: gain > GAIN_TOLERANCE_KG ? reason : null,
       })
     }
 
     saveCount.mutate(
-      { count_date: countDate, notes: notes.trim() || null, items },
+      { count_date: countDate, count_time: countTime || null, notes: notes.trim() || null, items },
       {
         onSuccess: () => onSaved(countDate),
         onError: () => showToast('Could not save stock count', 'error'),
@@ -139,6 +166,24 @@ export function EnterCountTab({
             Last counted {formatShortDate(lastCount.count_date)}{due ? ' · Weekly count due' : ''}
           </p>
         )}
+        <div className="w-full border-t border-slate-200 pt-3 dark:border-slate-800">
+          <label className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+            <Clock className="size-4 shrink-0" aria-hidden />
+            Counted at
+            <input
+              type="time"
+              value={countTime}
+              required={!editing}
+              onChange={(event) => setCountTime(event.target.value)}
+              className="min-h-11 rounded-lg border border-slate-300 bg-white px-2.5 text-base text-slate-900 outline-none focus:border-purple-500 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+            {editing && !countTime && <span className="text-slate-500 dark:text-slate-400">End of day</span>}
+          </label>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            Production is split at this time. Purchases dated {countDate === todayISODate() ? 'today' : 'this day'} count as
+            received before it.
+          </p>
+        </div>
       </div>
 
       {clash && (
@@ -206,10 +251,38 @@ export function EnterCountTab({
                       {difference !== null && difference < -0.01 ? ` · ${formatQty(-difference)} kg used` : ''}
                     </p>
                   )}
-                  {difference !== null && difference > 0.01 && (
-                    <p className="text-sm text-amber-800 dark:text-amber-300">
-                      {formatQty(difference)} kg more than expected. Check the count and stock entries.
-                    </p>
+                  {difference !== null && difference > GAIN_TOLERANCE_KG && (
+                    <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+                      <p className="text-sm text-amber-900 dark:text-amber-200">
+                        <span className="font-semibold">{formatQty(difference)} kg more than expected</span> (
+                        {formatQty(expectedKg ?? 0)} kg). Material can’t appear by itself — if a purchase or recycling
+                        entry is missing, add it and this goes away. Otherwise say why:
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {REASON_CHOICES.map((choice) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            aria-pressed={reasons[type.id] === choice}
+                            onClick={() => setReasons((prev) => ({ ...prev, [type.id]: choice }))}
+                            className={`min-h-10 rounded-full border px-3 text-sm ${
+                              reasons[type.id] === choice
+                                ? 'border-amber-600 bg-amber-600 text-white'
+                                : 'border-amber-300 bg-white text-amber-900 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200'
+                            }`}
+                          >
+                            {choice}
+                          </button>
+                        ))}
+                      </div>
+                      <Field
+                        label="Reason"
+                        id={`reason-${type.id}`}
+                        aria-label={`Why ${type.name} is more than expected`}
+                        value={reasons[type.id] ?? ''}
+                        onChange={(event) => setReasons((prev) => ({ ...prev, [type.id]: event.target.value }))}
+                      />
+                    </div>
                   )}
                 </div>
               )
